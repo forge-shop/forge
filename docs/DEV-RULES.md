@@ -54,6 +54,8 @@
 ### 1.4 合并前 CI 健康门禁（强制）
 
 > 本项目已配置 GitHub Actions CI（`.github/workflows/ci-cd.yml`），触发条件：push 到 dev/main/tags（`v*`）、以及指向 dev/main 的 Pull Request。单人开发默认合并路径为本地 `--no-ff` 合 dev 后 push，合入即触发 CI；因此**任何代码合入 dev 之前必须先完成一次针对该代码的 CI 验证**。
+>
+> **职责边界（2026-12-13 固化）**：该 workflow 只承担质量门禁（lint / test / audit / 密钥扫描）。镜像构建、Harbor 推送与 K3s 部署已移交 Jenkins + Argo CD（§13.3、§15.1），因此本章“CI 健康”等价于“质量门禁全绿”，不再包含构建/部署 job 的状态。
 
 **铁律**：合并代码到 dev（本地 merge 或 push origin dev）之前，必须先让目标代码跑过 CI 且健康（success）；CI 不健康时禁止合并，必须检查代码定位并修复，直至 CI 全绿。
 
@@ -104,7 +106,8 @@
 - **取端口统一走脚本**：`powershell -ExecutionPolicy Bypass -File scripts/get-proxy-port.ps1`（自动定位 guiNConfig.json、读端口、校验端口是否有监听、打印 env/git 两种用法）；`-Quiet` 只输出端口号供脚本调用；`-Apply -RepoPath <repo>` 把当前端口写回该仓库的 `http.proxy` / `https.proxy`。端口未监听时脚本给 Warning，说明是「v2rayN 核心未启动/绑定失败」而非端口写错，禁止此时反复改端口猜。
 - **当前终端注入**：`$env:HTTPS_PROXY` / `$env:HTTP_PROXY = http://127.0.0.1:<port>`，`$env:NO_PROXY="localhost,127.0.0.1,::1"`。用户级环境变量里的历史端口可能已过期，**不得默认其有效**，以脚本读取值为准。
 - **注意**：`guiConfigs\guiNConfig.json` 中 `inbound[0].protocol` 显示为 `socks`，但运行时配置为 `mixed`，不要据此判定「只能走 SOCKS」而改用 socks5 协议绕路。
-- **登录状态**：`gh auth login` 设备码流程已完成，账号 veryspicy（keyring），token scopes 含 `repo` / `workflow`，可用 `gh auth status` 验证
+- **登录状态**：`gh auth login` 设备码流程已完成，登录账号 veryspicy（keyring；个人账号，同时是 `forge-shop` org 的 owner），token scopes 含 `repo` / `read:org` / `workflow` / `gist`，可用 `gh auth status` 验证
+- **仓库路径统一用 org 名（2026-12-13 固化）**：仓库已迁入 `forge-shop` org（`forge` / `forge-ops` / `oci-infra-tf` / `ansible-k3s-devops`），gh/git/脚本引用仓库一律写 `forge-shop/<repo>`。`veryspicy` 仅是登录账号名，**禁止**把它当作仓库 owner 硬编码进脚本、文档或 remote URL。历史坑：`scripts/merge-dev.ps1` 曾硬编码 `repos/veryspicy/forge`，迁移后 Actions API 直接 404。脚本需要 owner/repo 时从 `git remote get-url origin` 解析，禁止写死
 - **关键前置坑**：gh 请求 api.github.com 必须走代理，否则报 `Post "https://api.github.com/graphql": unexpected EOF`；执行 gh / git push 前先跑 `scripts/get-proxy-port.ps1` 取端口并注入环境变量。注意 `$env:HTTPS_PROXY` 非空**不代表可用**——用户级变量可能残留已失效的历史端口，必须同时确认脚本报 `listener: OK`。
 
 **执行步骤**：
@@ -627,18 +630,32 @@ podman exec forge-postgres psql -U postgres -d forge -c "SELECT count(*) FROM di
 
 ### 13.3 CI 门槛（.github/workflows/ci-cd.yml）
 
+> **职责边界（2026-12-13 固化）**：本 workflow 只做质量门禁。镜像构建、Harbor 推送、K3s 部署已移交 Jenkins + Argo CD（§15.1）——文件内不得再出现 `build-images` / `deploy-*` job、`HARBOR_*` env 或 `kubectl` 调用；部署链路的问题不要回头改 workflow，去查 Jenkins 流水线。
+
 - **test-backend**：ruff check `src/` + ruff format --check `src/` + mypy 全量 `.`（含根级脚本与 `scripts/`，避免根级死代码逃过 CI）+ pytest（含覆盖率上报）+ pip-audit（Python 依赖漏洞）
-- **test-frontend**：eslint + vitest + typecheck + build + `pnpm audit --prod`
-- **test-admin**：lint（oxlint + eslint）+ vue-tsc + build + `pnpm audit --prod`
+- **test-frontend**：eslint + vitest + typecheck + `pnpm audit --prod`；`build` 仅在 main 与 `v*` tag 执行（dev 走 lint/typecheck 快速反馈）
+- **test-admin**：lint（oxlint + eslint）+ vue-tsc + `pnpm audit --prod`；`build` 同上仅在 main 与 `v*` tag 执行
 - **security-scan**：gitleaks 全仓密钥扫描（含历史提交）
-- **build-images**：构建 backend / portal-web / ai-service / admin 镜像后，trivy 扫描镜像漏洞，CRITICAL/HIGH（非 un-fixed）即失败
-- 所有测试 job 通过后才会进入构建与部署阶段
+- 以上门禁 job 全绿即视为 CI 健康，允许合并。镜像侧漏洞门槛由 Jenkins 流水线执行：构建后 trivy 扫镜像，CRITICAL/HIGH（可修复）即失败，禁止推送 Harbor（§13.4）
 
 ### 13.4 安全红线
 
 1. 密钥、Token、密码严禁入库（gitleaks 会扫描历史提交）
 2. 新增依赖必须通过对应 audit（pip-audit / pnpm audit）；发现漏洞先升级修复，禁止绕过或忽略
 3. 镜像存在 CRITICAL/HIGH 可修复漏洞时不得发布部署
+
+#### 13.4.4 依赖漏洞受控例外（强制）
+
+同时满足以下全部条件时，才允许在 audit 命令中登记 `--ignore-vuln`；缺任一条件即视为绕审：
+
+1. **上游无修复版本**：漏洞影响范围覆盖当前最新版本，且无可用替代包或替代实现
+2. **项目无直接使用**：该依赖为间接传递依赖，项目代码不直接 import / 调用受影响 API
+3. **必须留痕**：在 workflow 对应步骤写明漏洞编号、受影响版本、引入链（由哪个包拉入）、登记理由
+4. **必须设复核日期**：写明复核截止日期，且不晚于登记日起 6 个月
+5. **必须可回退**：上游发布修复版本后立即升级并删除对应 `--ignore-vuln`，不得长期保留
+6. **禁止适用**：项目直接依赖、可升级到已修复版本、可移除的依赖，一律不得忽略
+
+**反例**：为让 CI 变绿直接批量追加 `--ignore-vuln`，不写理由、不设复核日期、不给引入链，属于绕审，按 §13.4 第 2 条违规处理。
 
 **反例**：2026-08-18 之前 admin 无 CI job、backend/portal-web 无本地 hooks、DEV-RULES 无质量章节，质量全靠人工自觉；本次已全部收敛为自动化门槛（见 fix/docs-cleanup 分支）。
 
@@ -774,12 +791,11 @@ podman exec forge-postgres psql -U postgres -d forge -c "SELECT count(*) FROM di
 
 **执行步骤**：
 
-1. 镜像按 commit sha 打 tag，回滚即把 deployment 的 image 指回上一个已验证 sha：
-   ```bash
-   kubectl set image deployment/<svc> <svc>=<registry>/forge/<svc>:<上一sha> -n forge-public
-   ```
-2. 若故障由 db migration 引起，先按 14.1 回滚 migration（downgrade 或恢复备份）
-3. 回滚后必须验证服务健康：`kubectl rollout status deployment/<svc> -n forge-public` + 关键接口探测
+1. 部署形态为 Argo CD GitOps（§15.1），回滚首要手段是 **git revert** 承载镜像 tag 的 values/overlay 提交并推送，由 Argo CD 自动同步回上一已验证 revision。**禁止**直接 `kubectl set image` 改集群，避免集群状态与 Git 声明漂移、被下一轮同步覆盖
+2. 紧急止损：可在 Argo CD UI 对目标 application 执行 `Rollback` 到上一已同步 revision；若确实手工改过集群，事后必须在 Git 中补齐同一变更，否则下一次同步会把手工改动冲掉
+3. 镜像按 commit sha 打 tag，回滚目标即上一个已验证 sha；确认当前/目标 tag 用 `kubectl get deployment <svc> -n forge-public -o jsonpath='{.spec.template.spec.containers[*].image}'`
+4. 若故障由 db migration 引起，先按 14.1 回滚 migration（downgrade 或恢复备份）
+5. 回滚后必须验证服务健康：`kubectl rollout status deployment/<svc> -n forge-public` + 关键接口探测
 
 ### 14.4 完成定义（DoD）
 
@@ -835,6 +851,8 @@ podman exec forge-postgres psql -U postgres -d forge -c "SELECT count(*) FROM di
 | main 分支 push（日常合并） | commit sha | 不可变、可追溯，用于 dev 验证与回滚（§14.3） |
 | `v*` tag push（正式发布） | 语义版本号（如 v1.2.0） | 发布快照，构建后不自动部署 |
 
+> 上表两个触发事件由 **Jenkins** 消费：GitHub 只推代码与 tag，GitHub Actions 不参与镜像构建。
+
 1. 版本号规则：`vMAJOR.MINOR.PATCH`
    - MAJOR：不兼容的 API 或破坏性变更
    - MINOR：向后兼容的新功能
@@ -844,7 +862,7 @@ podman exec forge-postgres psql -U postgres -d forge -c "SELECT count(*) FROM di
    git tag v1.2.0 && git push origin v1.2.0
    ```
 3. CHANGELOG.md 维护在仓库根：`Unreleased` 段记录未发布变更，发布时将内容归档到对应版本号并清空
-4. 部署只由 main push 触发（deploy-* job）；tag push 只构建 + 扫描镜像，不自动部署
+4. 构建与部署链路（2026-12-13 固化）：`git push` / 打 tag → **Jenkins**（质量门禁复跑 + 构建镜像 + trivy 扫描 + 推送 Harbor + 回写 tag 到 GitOps 仓库）→ **GitOps 仓库 `forge-ops`**（承载 env values，含集群与 Harbor 地址）→ **Argo CD** 同步 K3s。GitHub Actions 只做质量门禁（§13.3），不含 build / deploy job；tag push 只构建 + 扫描，不自动部署
 
 ### 15.2 Commit Message 规范（Conventional Commits）
 
