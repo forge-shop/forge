@@ -159,13 +159,22 @@ if (-not $token) {
 }
 
 $headers = @{ Authorization = "Bearer $token"; 'User-Agent' = 'forge-merge-dev' }
+
+# Resolve owner/repo from origin remote - never hardcode (repo moved to forge-shop org)
+$originUrl = (git remote get-url origin) -replace '\.git$', ''
+if ($originUrl -notmatch 'github\.com[:/]([^/]+)/([^/]+)$') {
+    Fail "Cannot resolve GitHub owner/repo from origin remote: $originUrl"
+}
+$repoSlug = "$($Matches[1])/$($Matches[2])"
+Write-Host "[merge-dev] CI repo: $repoSlug"
+
 Write-Host "[merge-dev] Polling GitHub Actions (timeout ${CiTimeoutSec}s)..."
 $deadline = (Get-Date).AddSeconds($CiTimeoutSec)
 $lastStatus = $null
 while ((Get-Date) -lt $deadline) {
     Start-Sleep -Seconds 15
     try {
-        $runs = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/veryspicy/forge/actions/runs?event=push&branch=dev&per_page=5"
+        $runs = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/$repoSlug/actions/runs?event=push&branch=dev&per_page=5"
         $run = $runs.workflow_runs | Where-Object { $_.head_sha -eq $mergeSha } | Select-Object -First 1
         if ($run) {
             $lastStatus = $run.status

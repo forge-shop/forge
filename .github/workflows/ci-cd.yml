@@ -1,4 +1,7 @@
-﻿name: CI/CD Pipeline
+﻿# 质量门禁流水线：只做 lint / test / audit / 密钥扫描。
+# 镜像构建、Harbor 推送与 K3s 部署已移交 Jenkins + Argo CD（见 docs/DEV-RULES.md §13.3 / §15.1），
+# 本文件不得再引入 build / deploy job。
+name: CI
 
 on:
   push:
@@ -6,12 +9,6 @@ on:
     tags: ['v*']
   pull_request:
     branches: [dev, main]
-
-env:
-  HARBOR_SERVER: harbor.forge.com
-  HARBOR_PROJECT: forge
-  REGISTRY_USERNAME: ${{ secrets.HARBOR_USER }}
-  REGISTRY_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
 
 jobs:
   # 变更检测：按目录决定哪些 job 需要运行，避免每次合并全量跑
@@ -129,7 +126,7 @@ jobs:
         run: cd portal-web && pnpm typecheck
       
       - name: Build
-        # dev 合并不部署，构建留给 main/tag 的 build-images job
+        # dev 只跑 lint/typecheck/audit 快速反馈，构建产物验证只在 main 与 v* tag 执行
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         run: cd portal-web && pnpm build
       
@@ -167,7 +164,7 @@ jobs:
         run: cd admin && pnpm typecheck
       
       - name: Build
-        # dev 合并不部署，构建留给 main/tag 的 build-images job
+        # dev 只跑 lint/typecheck/audit 快速反馈，构建产物验证只在 main 与 v* tag 执行
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         run: cd admin && pnpm build
       
@@ -188,95 +185,3 @@ jobs:
           curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz | tar -xz gitleaks
           ./gitleaks detect --source . --redact --verbose
 
-  build-images:
-    needs: [test-backend, test-frontend, test-admin, security-scan]
-    runs-on: ubuntu-latest
-    # main push（日常）或 v* tag push（正式发布，语义化版本见 DEV-RULES §15）
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      
-      - name: Resolve image tag
-        id: img
-        run: |
-          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
-          fi
-      
-      - name: Login to Harbor
-        run: echo "${{ secrets.HARBOR_PASSWORD }}" | docker login ${{ env.HARBOR_SERVER }} -u ${{ env.REGISTRY_USERNAME }} --password-stdin
-      
-      - name: Build Backend
-        run: |
-          docker build -t ${{ env.HARBOR_SERVER }}/${{ env.HARBOR_PROJECT }}/backend:${{ steps.img.outputs.tag }} backend/
-          docker push ${{ env.HARBOR_SERVER }}/${{ env.HARBOR_PROJECT }}/backend:${{ steps.img.outputs.tag }}
-      
-      - name: Build Frontend
-        run: |
-          docker build -t ${{ env.HARBOR_SERVER }}/${{ env.HARBOR_PROJECT }}/portal-web:${{ steps.img.outputs.tag }} portal-web/
-          docker push ${{ env.HARBOR_SERVER }}/${{ env.HARBOR_PROJECT }}/portal-web:${{ steps.img.outputs.tag }}
-      
-      - name: Build AI Service
-        run: |
-          docker build -t ${{ env.HARBOR_SERVER }}/${{ env.HARBOR_PROJECT }}/ai-service:${{ steps.img.outputs.tag }} ai-service/
-          docker push ${{ env.HARBOR_SERVER }}/${{ env.HARBOR_PROJECT }}/ai-service:${{ steps.img.outputs.tag }}
-      
-      - name: Build Admin
-        run: |
-          docker build -t ${{ env.HARBOR_SERVER }}/${{ env.HARBOR_PROJECT }}/admin:${{ steps.img.outputs.tag }} admin/
-          docker push ${{ env.HARBOR_SERVER }}/${{ env.HARBOR_PROJECT }}/admin:${{ steps.img.outputs.tag }}
-      
-      - name: Image vulnerability scan (trivy)
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          scan-type: image
-          image-ref: ${{ env.HARBOR_SERVER }}/${{ env.HARBOR_PROJECT }}/backend:${{ steps.img.outputs.tag }}
-          exit-code: "1"
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          format: table
-
-  deploy-na:
-    needs: build-images
-    runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
-    steps:
-      - uses: actions/checkout@v4
-      
-      - name: Deploy to US-West K3s
-        run: |
-          # 配置 kubectl
-          scp -o StrictHostKeyChecking=no ${{ secrets.K3S_NA_CONFIG }} ~/.kube/config
-          
-          # 更新镜像
-          IMAGE_TAG=${{ github.sha }}
-          kubectl set image deployment/portal-web portal-web=${{ env.HARBOR_SERVER }}/${{ env.HARBOR_PROJECT }}/portal-web:$IMAGE_TAG -n forge-public
-          kubectl set image deployment/backend backend=${{ env.HARBOR_SERVER }}/${{ env.HARBOR_PROJECT }}/backend:$IMAGE_TAG -n forge-public
-          kubectl set image deployment/ai-service ai-service=${{ env.HARBOR_SERVER }}/${{ env.HARBOR_PROJECT }}/ai-service:$IMAGE_TAG -n forge-public
-          
-          # 等待部署完成
-          kubectl rollout status deployment/portal-web -n forge-public --timeout=300s
-          kubectl rollout status deployment/backend -n forge-public --timeout=300s
-          kubectl rollout status deployment/ai-service -n forge-public --timeout=300s
-
-  deploy-eu:
-    needs: build-images
-    runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
-    steps:
-      - uses: actions/checkout@v4
-      
-      - name: Deploy to EU-West K3s
-        run: |
-          scp -o StrictHostKeyChecking=no ${{ secrets.K3S_EU_CONFIG }} ~/.kube/config
-          
-          IMAGE_TAG=${{ github.sha }}
-          kubectl --context=k3s-eu set image deployment/portal-web portal-web=${{ env.HARBOR_SERVER }}/${{ env.HARBOR_PROJECT }}/portal-web:$IMAGE_TAG -n forge-public
-          kubectl --context=k3s-eu set image deployment/backend backend=${{ env.HARBOR_SERVER }}/${{ env.HARBOR_PROJECT }}/backend:$IMAGE_TAG -n forge-public
-          
-          kubectl --context=k3s-eu rollout status deployment/portal-web -n forge-public --timeout=300s
-          kubectl --context=k3s-eu rollout status deployment/backend -n forge-public --timeout=300s
