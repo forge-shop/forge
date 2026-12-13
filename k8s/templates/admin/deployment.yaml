@@ -39,4 +39,4 @@ spec:
             initialDelaySeconds: 30
             periodSeconds: 20
           resources:
-            {{- toYaml index .Values "admin" "resources" | nindent 12 }}
+            {{- toYaml (index .Values "admin" "resources") | nindent 12 }}
