@@ -6,6 +6,13 @@
 
 ## [Unreleased]
 
+### 新增
+
+**认证安全加固**
+- 登录接口新增限流与失败锁定（`backend/src/forge/api/rate_limit.py`）：C 端 5 次/分钟/IP + 10 次失败锁 30 分钟，admin 端 5 次/分钟/IP + 5 次失败锁 30 分钟，超限统一返回 `RATE_LIMITED`
+- `GET /api/v1/auth/me` 返回 `role`，前端不再将角色硬编码为空串
+- C 端 Cookie 增加 `secure` 标记（生产 HTTPS 环境生效）
+
 ### 变更
 
 **GitOps 发布基线**
@@ -14,8 +21,21 @@
 - 修复 admin 与 portal-web deployment 模板中 `toYaml(index)` 缺括号导致的渲染失败
 - DEV-RULES：§15.1 镜像 tag 规范改为 `sha-<7>`；新增 §15.5 GitOps 发布链路与 §16.2 Kubernetes 环境基线；§14.3 回滚流程改为 `forge-ops git revert`，namespace 统一为 `forge-eu` / `forge-na`
 
+**认证与前端**
+- portal-web 移除 `/admin` 占位守卫分支（管理端为独立应用，portal-web 不承载该路径）
+- `docs/AUTH-SECURITY-TODO.md` 按真实代码复核重写：标记已完成项，剩余缺口收敛为 SECRET_KEY 部署核查、Token 刷新、Cookie httpOnly（BFF 评估）、网关层限流
+
 ### 验证
 - `helm lint k8s` 通过；`helm template` 在 traefik IngressRoute、nginx Ingress、关闭 ingress 三种场景均渲染成功（helm v3.16.4）
+
+### 测试
+
+- 新增 `backend/tests/unit/api/test_auth_rate_limit.py` 覆盖滑动窗口、失败锁定与 429 行为；`tests/conftest.py` 增加限流状态自动隔离
+
+### 修复
+
+**CI**
+- 依赖审计登记 orjson 4 个存量漏洞忽略（PYSEC-2026-4403/4404/4405/4406）：影响至 3.13.0 且上游无修复版本，经 langgraph-sdk / langsmith 传递引入，与本次认证改动无关但阻塞 `test-backend`
 
 ## [0.1.0] - 2026-12-10
 

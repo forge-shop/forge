@@ -27,10 +27,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
       }
     }
 
-    // Admin routes: currently placeholder — logged-in users can access
-    if (to.path.startsWith("/admin")) {
-      return;
-    }
+    // Admin 端为独立应用（admin/），portal-web 不承载 /admin 页面，
+    // 此处不再保留 /admin 占位分支，避免给人“后台已受保护”的错觉。
     return;
   }
 

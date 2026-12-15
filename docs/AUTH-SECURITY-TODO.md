@@ -1,118 +1,95 @@
 # 认证鉴权安全加固清单
 
-> **背景**：当前认证体系为开发阶段占位实现，生产上线前必须逐项修复。架构设计（共用 JWT + 路径隔离 + 角色依赖注入）本身无问题，风险集中在占位代码。
+> **状态**：2026-12-15 复核。本文档已按仓库真实代码重写，此前版本中"JWT 占位、角色占位"的描述已过时。
 >
-> **涉及文件**：
-> - `backend/src/forge/main/dependencies.py`
-> - `portal-web/app/middleware/auth.ts`
-> - `portal-web/app/composables/useAuth.ts`
+> **涉及位置**：
+> - `backend/src/forge/main/dependencies.py`（admin 侧鉴权）
+> - `backend/src/forge/api/v1/auth.py`（C 端鉴权）
+> - `backend/src/forge/api/admin/v1/auth.py`（admin 登录）
+> - `backend/src/forge/api/rate_limit.py`（登录限流）
+> - `portal-web/app/stores/auth.ts`、`portal-web/app/middleware/auth.ts`
+> - `backend/src/forge/main/config.py`（密钥配置）
 
 ---
 
-## P0 — 阻塞上线
+## 已完成（复核确认 + 本轮落地）
 
-### 1. JWT 真实验证
-
-**当前**：`get_current_user_id` 硬编码返回 demo 用户 UUID，不校验 token。
-
-```python
-# dependencies.py L43-L45
-async def get_current_user_id(authorization: str | None = Header(None)) -> UUID:
-    return UUID("00000000-0000-0000-0000-000000000001")
-```
-
-**修复要求**：
-- 解码 JWT，校验签名（HS256/RS256）
-- 校验 `exp` 过期时间
-- 从 payload 提取 `sub`(user_id)
-- 无效/过期 token 返回 401
+| 项 | 状态 | 实现位置 |
+| --- | --- | --- |
+| JWT 真实签名与过期校验 | 已完成 | `dependencies.get_current_admin`：`jwt.decode(HS256)`，无效/过期返回 401 |
+| 角色以数据库为准 | 已完成 | `get_current_admin` 依据 `payload["sub"]` 查 `ORMAdminUser`，roles 取 `admin.roles`/`admin.role`，不信任 token 内 role |
+| 账号停用即失效 | 已完成 | `admin is None or not admin.is_active` → 401 |
+| C 端 token 校验 | 已完成 | `api/v1/auth.get_current_user` 校验签名与过期（`TOKEN_EXPIRED`） |
+| `GET /auth/me` 返回 role | 2026-12-15 完成 | `MeResponse.role` 取自 `ORMUser.role`；前端 `fetchUser()` 不再硬编码空串 |
+| Cookie `secure` 标记 | 2026-12-15 完成 | `stores/auth.ts`：`secure: import.meta.env.PROD` |
+| 登录限流 + 失败锁定 | 2026-12-15 完成 | `api/rate_limit.py`；C 端 5 次/分钟/IP + 10 次失败锁 30 分钟；admin 5 次/分钟/IP + 5 次失败锁 30 分钟 |
+| 前端 `/admin` 死路径清理 | 2026-12-15 完成 | `middleware/auth.ts` 删除占位分支（portal-web 不承载 `/admin` 页面，管理端为独立应用 `admin/`） |
 
 ---
 
-### 2. 角色从数据库查询
+## P0 — 上线前必须确认
 
-**当前**：`require_role` 为占位，跳过真实角色校验。
+### 1. `SECRET_KEY` 必须由部署环境覆盖
 
-```python
-# dependencies.py L78-L85
-async def role_checker(user_id: str = Depends(get_current_user_id)):
-    # TODO: 从数据库查询用户角色
-    return user_id
-```
+**当前**：`backend/src/forge/main/config.py` 默认值 `dev-secret-key-change-in-production`。
 
-**修复要求**：
-- 从 `users` 表查询 `role` 字段
-- 与 token 中 role 交叉验证（不一致则拒绝）
-- 角色不在 `allowed_roles` 中返回 403
-- 建议缓存角色查询结果（Redis，TTL 5 分钟）
+**风险**：若生产环境变量未覆盖，任何人都可用公开默认密钥伪造管理员 JWT。
+
+**要求**：部署清单强制注入 `SECRET_KEY`，发布前核查 `forge-backend` 容器环境变量已生效；后续可加"生产环境使用默认密钥则启动失败"的启动守卫。
 
 ---
 
 ## P1 — 建议上线前完成
 
-### 3. 前端角色路由守卫
+### 2. Cookie `httpOnly`（需 BFF 或后端下发 Cookie）
 
-**当前**：`middleware/auth.ts` 仅检查 token 存在，不做角色判断。
+**当前**：`forge_token` 由前端写入，JS 可读，XSS 下可被窃取；已具备 `secure`(PROD) + `sameSite=lax`。
 
-```typescript
-if (to.path.startsWith("/admin")) {
-    // Role check will be tightened later
-    return;
-}
-```
+**为何未直接改**：Nuxt `useCookie` 写的是 document.cookie，设置 `httpOnly` 无效；真正 httpOnly 需二选一：
 
-**修复要求**：
-- 解码 token 读取 role 字段
-- 非 `admin` / `operator` 角色访问 `/admin` 时跳转到 403 页面或首页
-- `support` 角色仅放行 `/admin/orders`、`/admin/chat-requests`
+| 方案 | 说明 | 影响面 |
+| --- | --- | --- |
+| A. 后端 `Set-Cookie` | 登录接口直接下发 httpOnly Cookie，前端不再持有 token | 需改 C 端接口契约、Nuxt SSR 转发、CSRF 防护 |
+| B. BFF 代理 | Nuxt server 路由持有 token，浏览器只拿会话 Cookie | 需新增 server 层，改动最大 |
 
----
+**结论**：单独立项评估，不在本清单内顺手改。
 
-### 4. Cookie 安全加固
+### 3. Token 有效期错配（缺 refresh）
 
-**当前**：`forge_token` cookie 缺少关键安全标记。
+**当前**：JWT `access_token_expire_minutes = 30`，Cookie `maxAge` 为 7 天。
 
-```typescript
-// useAuth.ts
-const token = useCookie('forge_token', {
-    maxAge: 60 * 60 * 24 * 7,
-    sameSite: 'lax',
-    // 缺少 httpOnly
-    // 缺少 secure
-})
-```
+**表现**：登录 30 分钟后接口 401，前端 `fetchUser()` 收到 401 会清 token 并跳登录页，用户被"莫名登出"。
 
-**修复要求**：
-- `httpOnly: true` — 禁止 JS 读取，防 XSS 窃取
-- `secure: true` — 仅 HTTPS 传输（开发环境可条件判断）
-- `sameSite: 'strict'` — 防 CSRF
+**要求**：签发短效 access + 长效 refresh（access 15–30 分钟，refresh 7 天，使用后轮换），或按产品决策统一为单一有效期。
+
+### 4. 限流的多副本局限
+
+**当前**：`api/rate_limit.py` 为进程内实现，无外部依赖、单实例精确。
+
+**局限**：多副本 / 多 Pod 部署时各实例独立计数，实际放行量为 N 倍。
+
+**要求**：Ingress / 网关层叠加同等策略（如 `limit_req` / Traefik RateLimit 中间件），后端限流保留为纵深防御；需全局精确计数时再引入 Redis。
 
 ---
 
-## P2 — 可在第一期上线后迭代
+## P2 — 可迭代
 
-### 5. Token 刷新机制
+### 5. 角色查询缓存
 
-**当前**：单 token，7 天静默有效期，无轮换。
+`get_current_admin` 每次请求查 `admin_users`，高频接口可加 TTL 缓存（5 分钟）降低 DB 压力。属性能项，非安全阻塞。
 
-**修复要求**：
-- 签发 `access_token`（短效，15 分钟）+ `refresh_token`（长效，7 天）
-- 前端自动静默刷新，用户无感知
-- refresh token 使用后轮换（rotation），防重放
+### 6. C 端角色路由守卫
 
-### 6. 登录限流与暴力破解防护
-
-- 登录接口加入 rate-limit（如 5 次/分钟/IP）
-- 连续失败锁定账户（如 10 次失败锁定 30 分钟）
+C 端当前只需登录态，无按角色区分页面的需求；未来若出现，再在 `middleware/auth.ts` 按 `store.user.role` 判定。
 
 ---
 
 ## 修复顺序建议
 
 ```
-JWT 真实验证 → 角色查库 → Cookie 加固 → 前端角色守卫 → Token 刷新 → 限流
+SECRET_KEY 部署核查 → Token 刷新 → Cookie httpOnly（BFF 评估）→ 网关层限流 → 角色缓存
 ```
 
 ## 完成后清理
 
-全部修复验证通过后，删除本文件。
+本清单 P0/P1 全部关闭后，删除本文件并在 `CHANGELOG.md` 记录。

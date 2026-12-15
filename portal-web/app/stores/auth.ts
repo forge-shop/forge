@@ -20,14 +20,18 @@ interface MeResponse {
   user_id: number | string;
   email: string;
   name: string;
+  role: string;
 }
 
 export const useAuthStore = defineStore("auth", () => {
   const API_BASE = useRuntimeConfig().public.apiBase;
   const user = ref<AuthUser | null>(null);
+  // secure：生产（HTTPS）下禁止明文回传；sameSite=lax 兼容顶层导航回站。
+  // httpOnly 需后端下发 Cookie / BFF 架构支撑，见 docs/AUTH-SECURITY-TODO.md。
   const token = useCookie<string | null>("forge_token", {
     maxAge: 60 * 60 * 24 * 7,
     sameSite: "lax",
+    secure: import.meta.env.PROD,
   });
   const loading = ref(false);
 
@@ -78,7 +82,7 @@ export const useAuthStore = defineStore("auth", () => {
         id: res.user_id,
         email: res.email,
         name: res.name,
-        role: "",
+        role: res.role ?? "",
       };
     } catch (err: any) {
       // Only clear auth on 401/403; network errors should not log out
