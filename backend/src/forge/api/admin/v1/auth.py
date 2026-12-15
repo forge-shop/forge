@@ -2,13 +2,14 @@
 
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from jose import jwt
 from passlib.context import CryptContext
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from forge.api.errors import APIError, ErrorCode
+from forge.api.rate_limit import FailureLockout, SlidingWindowLimiter, client_ip
 from forge.infrastructure.persistence.models import ORMAdminUser
 from forge.infrastructure.persistence.repositories.user_repo import SQLAlchemyAdminUserRepository
 from forge.main.config import settings
@@ -18,6 +19,10 @@ from forge.main.rbac import permissions_for
 router = APIRouter()
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+# 后台账号暴露面更敏感：单 IP 限流更严，连续失败锁定同一账号
+_admin_login_ip_limiter = SlidingWindowLimiter(limit=5, window_seconds=60)
+_admin_login_failures = FailureLockout(threshold=5, lockout_seconds=1800)
 
 
 class LoginRequest(BaseModel):
@@ -40,13 +45,19 @@ class UserInfo(BaseModel):
 
 
 @router.post("/login", response_model=LoginResponse)
-async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)) -> dict[str, object]:
+async def login(body: LoginRequest, request: Request, db: AsyncSession = Depends(get_db)) -> dict[str, object]:
+    _admin_login_ip_limiter.check(f"admin:login:ip:{client_ip(request)}")
+    fail_key = f"admin:login:acct:{body.email.strip().lower()}"
+    _admin_login_failures.ensure_allowed(fail_key)
+
     repo = SQLAlchemyAdminUserRepository()
     admin: ORMAdminUser | None = await repo.get_by_email(db, body.email)
     if admin is None or not pwd_context.verify(body.password, admin.password_hash):
+        _admin_login_failures.fail(fail_key)
         raise APIError(code=ErrorCode.INVALID_CREDENTIALS)
     if not admin.is_active:
         raise APIError(code=ErrorCode.ACCOUNT_DISABLED)
+    _admin_login_failures.succeed(fail_key)
 
     # Update last_login_at
     admin.last_login_at = datetime.now()  # type: ignore[assignment]

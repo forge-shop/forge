@@ -133,6 +133,10 @@ if ($diffText) {
             $_.Line -notmatch '[:=]\s*[A-Za-z_$][\w$]{0,15}\s*[\),]' -and
             $_.Line -notmatch '[:=]\s*[\u4e00-\u9fff]' -and
             $_.Line -notmatch '\["''(password|token|secret|key)"''\]' -and
+            # Assignment RHS is a generic-parameterized call, e.g. useCookie<string | null>(...)
+            # or useState<T>(...): that is a type argument, not a secret literal. Kept narrow -
+            # plain quoted/bare literals are still reported.
+            $_.Line -notmatch '[:=]\s*[A-Za-z_$][\w$]*\s*<' -and
             $_.Line -notmatch 'parse_import_text\('
         } | Select-Object -First 5)
     if ($secretHits.Count -gt 0) {
