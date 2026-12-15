@@ -22,6 +22,11 @@
 
 - 新增 `backend/tests/unit/api/test_auth_rate_limit.py` 覆盖滑动窗口、失败锁定与 429 行为；`tests/conftest.py` 增加限流状态自动隔离
 
+### 修复
+
+**CI**
+- 依赖审计登记 orjson 4 个存量漏洞忽略（PYSEC-2026-4403/4404/4405/4406）：影响至 3.13.0 且上游无修复版本，经 langgraph-sdk / langsmith 传递引入，与本次认证改动无关但阻塞 `test-backend`
+
 ## [0.1.0] - 2026-12-10
 
 ### 新增
