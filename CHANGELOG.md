@@ -6,6 +6,22 @@
 
 ## [Unreleased]
 
+### 新增
+
+**认证安全加固**
+- 登录接口新增限流与失败锁定（`backend/src/forge/api/rate_limit.py`）：C 端 5 次/分钟/IP + 10 次失败锁 30 分钟，admin 端 5 次/分钟/IP + 5 次失败锁 30 分钟，超限统一返回 `RATE_LIMITED`
+- `GET /api/v1/auth/me` 返回 `role`，前端不再将角色硬编码为空串
+- C 端 Cookie 增加 `secure` 标记（生产 HTTPS 环境生效）
+
+### 变更
+
+- portal-web 移除 `/admin` 占位守卫分支（管理端为独立应用，portal-web 不承载该路径）
+- `docs/AUTH-SECURITY-TODO.md` 按真实代码复核重写：标记已完成项，剩余缺口收敛为 SECRET_KEY 部署核查、Token 刷新、Cookie httpOnly（BFF 评估）、网关层限流
+
+### 测试
+
+- 新增 `backend/tests/unit/api/test_auth_rate_limit.py` 覆盖滑动窗口、失败锁定与 429 行为；`tests/conftest.py` 增加限流状态自动隔离
+
 ## [0.1.0] - 2026-12-10
 
 ### 新增

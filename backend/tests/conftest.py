@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -148,3 +149,35 @@ def test_client() -> TestClient:
     from forge.main.application import app
 
     return TestClient(app)
+
+
+# ---------------------------------------------------------------------------
+# 登录限流状态隔离
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _reset_login_rate_limiters() -> Iterator[None]:
+    """限流器为进程内状态，模块级单例会在测试间累积，必须逐个用例重置。"""
+    from forge.api.admin.v1 import auth as admin_auth
+    from forge.api.v1 import auth as c_auth
+
+    limiters = (
+        c_auth._login_ip_limiter,
+        c_auth._register_ip_limiter,
+        admin_auth._admin_login_ip_limiter,
+    )
+    lockouts = (
+        c_auth._login_failures,
+        admin_auth._admin_login_failures,
+    )
+
+    def _reset() -> None:
+        for limiter in limiters:
+            limiter.clear()
+        for lockout in lockouts:
+            lockout.clear()
+
+    _reset()
+    yield
+    _reset()
