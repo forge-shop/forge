@@ -6,6 +6,17 @@
 
 ## [Unreleased]
 
+### 变更
+
+**GitOps 发布基线**
+- chart 版本升至 `0.1.1`，默认镜像仓库切换为 `registry.mayflai.dpdns.org/forge`，并在 values 中标注镜像 tag 不可变约束（`sha-<7>` 或 `vX.Y.Z`）
+- 修复 `k8s/templates/ingress/ingress.yaml` 中 `hosts[0]` 非法索引导致的渲染失败
+- 修复 admin 与 portal-web deployment 模板中 `toYaml(index)` 缺括号导致的渲染失败
+- DEV-RULES：§15.1 镜像 tag 规范改为 `sha-<7>`；新增 §15.5 GitOps 发布链路与 §16.2 Kubernetes 环境基线；§14.3 回滚流程改为 `forge-ops git revert`，namespace 统一为 `forge-eu` / `forge-na`
+
+### 验证
+- `helm lint k8s` 通过；`helm template` 在 traefik IngressRoute、nginx Ingress、关闭 ingress 三种场景均渲染成功（helm v3.16.4）
+
 ## [0.1.0] - 2026-12-10
 
 ### 新增
