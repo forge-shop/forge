@@ -1,6 +1,9 @@
 global:
   namespace: forge
-  imageRegistry: harbor.example.com/forge
+  # 真实 Harbor：https://registry.mayflai.dpdns.org（project=forge）
+  # 本文件仅为 chart 默认值；环境实际 tag 由 forge-ops/envs/<env>/values.yaml 覆盖
+  # tag 必须不可变（sha-<7> 或 vX.Y.Z），禁止 latest / dev
+  imageRegistry: registry.mayflai.dpdns.org/forge
   imagePullPolicy: IfNotPresent
   region: na
   defaultCurrency: USD
@@ -125,7 +128,7 @@ backend:
   enabled: true
   replicas: 2
   image:
-    repository: harbor.example.com/forge/backend
+    repository: registry.mayflai.dpdns.org/forge/backend
     tag: v0.1.0
   service:
     port: 8000
@@ -156,7 +159,7 @@ aiService:
   enabled: true
   replicas: 2
   image:
-    repository: harbor.example.com/forge/ai-service
+    repository: registry.mayflai.dpdns.org/forge/ai-service
     tag: v0.1.0
   service:
     port: 8001
@@ -183,7 +186,7 @@ portalWeb:
   enabled: true
   replicas: 2
   image:
-    repository: harbor.example.com/forge/portal-web
+    repository: registry.mayflai.dpdns.org/forge/portal-web
     tag: v0.1.0
   service:
     port: 3000
@@ -211,7 +214,7 @@ admin:
   enabled: true
   replicas: 1
   image:
-    repository: harbor.example.com/forge/admin
+    repository: registry.mayflai.dpdns.org/forge/admin
     tag: v0.1.0
   service:
     port: 80

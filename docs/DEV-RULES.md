@@ -774,12 +774,13 @@ podman exec forge-postgres psql -U postgres -d forge -c "SELECT count(*) FROM di
 
 **执行步骤**：
 
-1. 镜像按 commit sha 打 tag，回滚即把 deployment 的 image 指回上一个已验证 sha：
+1. GitOps 回滚（唯一合法方式，§15.5）：在 `forge-ops` 仓 revert 对应的镜像回写提交，把 `envs/<env>/values.yaml` 的 `image.tag` 指回上一个已验证 `sha-<7>`：
    ```bash
-   kubectl set image deployment/<svc> <svc>=<registry>/forge/<svc>:<上一sha> -n forge-public
+   git revert --no-edit <回写提交sha>
    ```
+   Argo CD 检测到 Git 变更后自动收敛（EU 自动同步；NA 人工 Sync）。**禁止** `kubectl set image` / `kubectl edit` 直接改运行态。
 2. 若故障由 db migration 引起，先按 14.1 回滚 migration（downgrade 或恢复备份）
-3. 回滚后必须验证服务健康：`kubectl rollout status deployment/<svc> -n forge-public` + 关键接口探测
+3. 回滚后必须验证服务健康：`kubectl rollout status deployment/<svc> -n forge-eu`（生产为 `forge-na`）+ 关键接口探测
 
 ### 14.4 完成定义（DoD）
 
@@ -832,8 +833,8 @@ podman exec forge-postgres psql -U postgres -d forge -c "SELECT count(*) FROM di
 
 | 触发事件 | 镜像 tag | 说明 |
 |---------|---------|------|
-| main 分支 push（日常合并） | commit sha | 不可变、可追溯，用于 dev 验证与回滚（§14.3） |
-| `v*` tag push（正式发布） | 语义版本号（如 v1.2.0） | 发布快照，构建后不自动部署 |
+| main 分支 push（日常合并） | `sha-<7位短sha>` | 不可变、可追溯，用于测试环境（EU）自动部署与回滚（§14.3） |
+| `v*` tag push（正式发布） | 语义版本号（如 `v0.2.0`） | 发布快照，构建 + 推送 Harbor 后不自动部署；生产提升见 §15.5 |
 
 1. 版本号规则：`vMAJOR.MINOR.PATCH`
    - MAJOR：不兼容的 API 或破坏性变更
@@ -844,7 +845,7 @@ podman exec forge-postgres psql -U postgres -d forge -c "SELECT count(*) FROM di
    git tag v1.2.0 && git push origin v1.2.0
    ```
 3. CHANGELOG.md 维护在仓库根：`Unreleased` 段记录未发布变更，发布时将内容归档到对应版本号并清空
-4. 部署只由 main push 触发（deploy-* job）；tag push 只构建 + 扫描镜像，不自动部署
+4. 部署由 Argo CD 从 `forge-ops` 仓同步完成（§15.5）；GitHub Actions 只做质量门禁，不构建镜像、不部署；tag push 只构建 + 扫描镜像，不自动部署
 
 ### 15.2 Commit Message 规范（Conventional Commits）
 
@@ -868,6 +869,28 @@ podman exec forge-postgres psql -U postgres -d forge -c "SELECT count(*) FROM di
 - test-backend 的 pytest 带 `--cov-fail-under=50`（当前阈值），后续覆盖率稳定后逐步上调至 70
 - 覆盖率报告上传 Codecov 供趋势参考
 
+### 15.5 GitOps 发布链路（Jenkins + Harbor + Argo CD）
+
+**唯一发布通路**：`forge` 仓代码 → Jenkins 构建 → Harbor 镜像 → Jenkins 回写 `forge-ops` → Argo CD 同步集群。GitHub Actions 不参与镜像构建与部署，只做质量门禁。
+
+| 组件 | 版本 / 地址 | 职责 |
+|------|-------------|------|
+| Jenkins | chart 5.8.18 / `lts-jdk21` | 消费 `forge` 的 main push 与 `v*` tag；构建 4 个镜像推送 Harbor；回写 GitOps values |
+| Harbor | `https://registry.mayflai.dpdns.org`（project `forge`） | 镜像仓库；tag 必须不可变，禁止 `latest` / `dev` |
+| Argo CD | chart 7.8.15 → **app v2.14.8** | 只读 `forge-ops` 仓，把期望状态同步到目标集群；multi-source 需 ≥ v2.6，满足 |
+| forge-ops | `envs/<env>/values.yaml` | GitOps 单一真相：镜像 tag、副本数、域名、Region 等环境差异 |
+
+**回写规则（tag 回写方式已拍板：CI 回写，不用 Argo CD Image Updater）**：
+
+1. 镜像推送成功后，Jenkins 把 `envs/eu/values.yaml` 中 backend / ai-service / portal-web / admin 四个 `image.tag` 统一改为 `sha-<7位短sha>`，提交信息固定 `chore(gitops): eu image -> sha-xxxxxxx [skip ci]`，推送 `forge-ops` main
+2. `forge-eu`（测试）Application 开启 `automated` + `prune` + `selfHeal`，回写即自动同步
+3. `forge-na`（生产）Application 不开 `automated`：提升时把已验证 tag 以 PR 形式从 `envs/eu/values.yaml` 复制到 `envs/na/values.yaml`，评审合并后在 Argo CD 手工 Sync
+4. 禁止 `kubectl set image` / `kubectl edit` 改运行态（§14.3）；回滚 = `git revert` GitOps 提交，由 Argo CD 收敛
+5. 不采用 Argo CD Image Updater：multi-source Application + 独立 values 仓场景下，Image Updater 需额外写权限与注解维护，且与 CI 回写形成双写者；CI 单写者链路更短、审计更清晰（行业主流 CI write-back 模式）
+
+**Chart 版本**：`k8s/Chart.yaml` 的 `version` 随 chart 模板或默认 values 变更递增（SemVer），`appVersion` 跟随应用发布版本；无 chart 变更时禁止空 bump。
+
+
 ## 16. 基础设施环境基线（强制）
 
 **触发时机**：任何涉及本地容器环境启动/恢复、端口访问、容器生命周期管理的操作，必须先查阅 `docs/INFRA-BASELINE.md`（环境拓扑、恢复 SOP、已知坑位），禁止凭记忆或临时摸索。
@@ -881,6 +904,19 @@ podman exec forge-postgres psql -U postgres -d forge -c "SELECT count(*) FROM di
 5. **环境故障恢复顺序**：先查 INFRA-BASELINE.md 的恢复 SOP；禁止重复执行已知无效的 `wsl --shutdown` / 重启 wslservice 等操作
 6. **环境问题出现时**：优先检查访问地址是否误用 localhost（最常见误判），再按 SOP 定位转发链路
 7. **恢复完成声明（强制）**：任何环境恢复/修复操作后，必须按 INFRA-BASELINE §5 步骤 6 执行全组件健康检查（10 容器逐个 Up/healthy + 网关 302 + admin 200 + backend health 200 + 真实对象存储链路 200），全绿后才可声称修复完成；**禁止只验证故障单条链路（如图片 200）就宣布修复**。反例：2026-10-17 forge-minio Exited(0) 致 C 端商品图 404，仅手动拉起 minio + 抽样图片 200 即声称已修复，遗漏全组件核对。
+
+### 16.2 Kubernetes 环境基线（GitOps，强制）
+
+| 环境 | 集群 | 区域 | 用途 | 状态 |
+|------|------|------|------|------|
+| `eu` | K3s（Oracle Cloud free-tier，ARM；版本见 `ansible-k3s-devops` inventory，不入库） | Netherlands / `eu-amsterdam-1` | 测试 | 已就绪：Traefik + cert-manager(`letsencrypt-prod`) + Jenkins + Argo CD + Harbor |
+| `na` | K3s（待创建） | US West / Phoenix | 生产 | 未创建；`forge-na` Application 已就位，待集群接入 |
+| `dev` | 本机 Podman（podman-compose） | 本地 | 开发验证 | 不进 GitOps，按 INFRA-BASELINE 管理 |
+
+- **Argo CD 版本基线 v2.14.8**（Helm chart `7.8.15`，与 EU 已部署实例一致）
+- **镜像仓库**：`registry.mayflai.dpdns.org/forge/<service>`；Harbor externalURL `https://registry.mayflai.dpdns.org`
+- **集群隔离**：`eu`、`na` 是两个独立集群；`forge-na` 通过 Argo CD 注册的独立集群（`destination.name`）指向 Phoenix，禁止同集群用 namespace 冒充生产
+- **准入**：生产变更只经 `forge-ops` PR + 人工 Sync，禁止直连集群热改
 
 ---
 

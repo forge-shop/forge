@@ -27,7 +27,7 @@ spec:
     - web
   routes:
     # Admin：/admin/xxx → admin:80/xxx（stripPrefix 剥离）
-    - match: Host(`{{ .Values.ingress.hosts[0].host }}`) && PathPrefix(`/admin`)
+    - match: Host(`{{ (index .Values.ingress.hosts 0).host }}`) && PathPrefix(`/admin`)
       kind: Rule
       middlewares:
         - name: {{ include "forge.fullname" . }}-strip-admin
@@ -35,19 +35,19 @@ spec:
         - name: {{ include "forge.fullname" . }}-admin
           port: 80
     # 后端 API 与静态/上传资源：直通 backend
-    - match: Host(`{{ .Values.ingress.hosts[0].host }}`) && (PathPrefix(`/api`) || PathPrefix(`/images`) || PathPrefix(`/uploads`) || PathPrefix(`/minio`))
+    - match: Host(`{{ (index .Values.ingress.hosts 0).host }}`) && (PathPrefix(`/api`) || PathPrefix(`/images`) || PathPrefix(`/uploads`) || PathPrefix(`/minio`))
       kind: Rule
       services:
         - name: {{ include "forge.fullname" . }}-backend
           port: 8000
     # AI 服务
-    - match: Host(`{{ .Values.ingress.hosts[0].host }}`) && PathPrefix(`/ai`)
+    - match: Host(`{{ (index .Values.ingress.hosts 0).host }}`) && PathPrefix(`/ai`)
       kind: Rule
       services:
         - name: {{ include "forge.fullname" . }}-ai-service
           port: 8001
     # C 端兜底：根路径 → portal-web
-    - match: Host(`{{ .Values.ingress.hosts[0].host }}`)
+    - match: Host(`{{ (index .Values.ingress.hosts 0).host }}`)
       kind: Rule
       services:
         - name: {{ include "forge.fullname" . }}-portal-web
