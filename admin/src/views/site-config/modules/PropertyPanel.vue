@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
-import { NButton, NCheckbox, NColorPicker, NInput, NInputNumber, NSelect, NSlider, NSwitch, NTag } from 'naive-ui';
+import { NButton, NColorPicker, NInput, NInputNumber, NSelect, NSlider, NSwitch, NTag } from 'naive-ui';
 import { VueDraggable } from 'vue-draggable-plus';
 import { useDiyStore, SITE_CONFIG_ITEMS, THEME_PRESETS } from '@/store/modules/diy';
 import type { SelectedElementInfo } from '@/store/modules/diy';
@@ -906,17 +906,6 @@ function removeTranslation(k: string) {
   if (config.value.i18n?.translations?.[locale]) {
     const { [k]: _dropped, ...rest } = config.value.i18n.translations[locale];
     Object.assign(config.value.i18n.translations[locale], rest);
-  }
-}
-
-function togglePaymentMethod(m: string, checked: boolean) {
-  if (!config.value.shoppingInfo?.paymentMethods) return;
-  const methods = config.value.shoppingInfo.paymentMethods.methods;
-  if (checked) {
-    if (!methods.includes(m)) methods.push(m);
-  } else {
-    const idx = methods.indexOf(m);
-    if (idx >= 0) methods.splice(idx, 1);
   }
 }
 </script>
@@ -2809,16 +2798,9 @@ function togglePaymentMethod(m: string, checked: boolean) {
             <span class="text-sm text-gray-700 dark:text-gray-200">展示付款方式</span>
             <NSwitch v-model:value="config.shoppingInfo.paymentMethods.enabled" />
           </div>
-          <div class="mt-2 flex flex-wrap gap-2">
-            <NCheckbox
-              v-for="m in ['card', 'paypal', 'apple_pay', 'google_pay']"
-              :key="m"
-              :checked="config.shoppingInfo.paymentMethods.methods.includes(m)"
-              @update:checked="v => togglePaymentMethod(m, v)"
-            >
-              {{ m }}
-            </NCheckbox>
-          </div>
+          <p class="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400">
+            标签随「支付通道」联动，只展示已启用且凭证可用的通道对应付款方式（卡 / PayPal / Apple Pay / Google Pay），无需在此手工勾选。
+          </p>
         </ConfigCard>
       </div>
 

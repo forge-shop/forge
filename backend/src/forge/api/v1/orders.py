@@ -268,6 +268,8 @@ async def list_payment_channels(
                 "flow": caps.flow,
                 "supports_refund": caps.supports_refund,
                 "supported_currencies": list(caps.supported_currencies),
+                # 前台「付款方式」展示标签：由渠道能力声明，前端不再自行硬编码渠道→标签映射
+                "display_methods": list(caps.display_methods),
                 # 凭证未配置的渠道不暴露给前端，避免用户选到必然失败的支付方式
                 "available": bool(getattr(payment_channel, "configured", True)),
             }

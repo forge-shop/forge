@@ -376,7 +376,8 @@ const DEFAULT_SITE_CONFIG = {
   shoppingInfo: {
     delivery: { enabled: true, handlingDays: 2, transitMinDays: 5, transitMaxDays: 10 },
     importFee: { enabled: false, amount: null as number | null, label: '' },
-    paymentMethods: { enabled: true, methods: ['card', 'paypal', 'apple_pay', 'google_pay'] }
+    // methods 已退役：前台付款方式改由支付通道启用状态联动，仅保留字段兼容历史配置
+    paymentMethods: { enabled: true, methods: [] as string[] }
   } as {
     delivery: {
       enabled: boolean;

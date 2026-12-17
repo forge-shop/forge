@@ -342,3 +342,16 @@ PROCURING → PROCURE_FAILED (采购失败)
 - Webhook 入口透传原始 body（`request.body()`），保证验签在字节级成立。
 - 验证：backend pytest 140 passed / ruff / mypy 通过；portal-web eslint 0 error、nuxt typecheck EXIT=0；重建 backend + portal-web 容器后，`/api/v1/orders/payment-channels` 经网关 200，`stripe configured=False`（凭证未填，按预期隐藏）。
 - 说明文档：`docs/payment-stripe-integration.md`。
+
+---
+
+## 2026-12-17 C 端付款方式标签随支付通道联动（修复硬编码）
+
+- 后端 `/api/v1/orders/payment-channels` 新增 `display_methods`：`ChannelCapabilities` 增加该字段（mock → `card`，PayPal → `paypal`，Stripe → `card` / `apple_pay` / `google_pay`），前端不再维护「渠道 → 标签」映射表。
+- portal-web 新增 `app/composables/usePaymentMethods.ts`：`useAsyncData('payment-channels')` SSR 首屏拉取通道，过滤 `available=false`，聚合并去重 `display_methods`；`card` 走 i18n `products.paymentCard`（五语键已存在），PayPal / Apple Pay / Google Pay 用品牌常量；接口异常降级为空数组，隐藏付款方式行且不阻断主流程。
+- 商品详情页 `app/pages/products/[slug].vue`：付款方式行改用 `methodLabels` 输出，`shoppingInfo.paymentMethods.enabled=false` 时整行隐藏。
+- 结账页 `app/pages/checkout.vue` 与订单详情页 `app/pages/orders/[id].vue` 的支付选项统一取接口 `channelNames`，本地静态渠道列表退役。
+- Admin：`paymentMethods.methods` 退役（字段保留兼容历史配置，默认空数组），仅保留 `enabled` 显示开关；`PropertyPanel.vue` 删除手工勾选 checkbox，改为「标签随支付通道联动」说明；`store/modules/diy` 类型与默认值同步。
+- 默认站点配置 `infrastructure/site_defaults.py`：`paymentMethods.enabled=true`、`methods=[]`。
+- 质量门槛：`ruff check` / `ruff format --check` 通过；后端改动 6 文件 mypy(strict) 通过（本地按项目配置执行时 SQLAlchemy 2.x 已移除 `sqlalchemy.ext.mypy.plugin`，改用等价临时配置仅去插件）；portal-web eslint 0 error（7 个既有 void element 风格 warning）；admin `vue-tsc` 无业务源码类型错误（仅依赖声明噪声）。
+- 运行态验证（backend / portal-web / admin 三容器重建，统一走 `127.0.0.1:8080` 网关）：默认启用 mock+paypal 时接口返回 `display_methods`，商品页显示 `Card, PayPal`；临时把 `app_settings.payment` 改为仅 mock，接口与商品页同步收敛为 `Card`，恢复原配置后回到 `Card, PayPal`，证明标签确实随通道联动；admin 打包产物含新提示文案、旧勾选逻辑已移除。

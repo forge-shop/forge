@@ -148,7 +148,7 @@ definePageMeta({
 
 const cartStore = useCartStore()
 const { formatPrice } = useCurrency()
-const { createOrder, fetchPaymentChannels } = useApi()
+const { createOrder } = useApi()
 const { t } = useI18n()
 const { toMessage } = useApiError()
 const error = ref('')
@@ -167,8 +167,12 @@ const form = reactive({
   payment: 'card',
 })
 
-// 可用支付渠道（后端 /orders/payment-channels）：未配置凭证或未启用的渠道不展示
-const availableChannels = ref<string[]>(['mock'])
+// 可用支付渠道（后端 /orders/payment-channels）：与商品页共用同一 composable，
+// 未配置凭证或未启用的渠道不展示
+const { channelNames } = await usePaymentMethods()
+
+// 接口异常时沿用 mock 网关兜底，保证结账流程不中断
+const availableChannels = computed(() => (channelNames.value.length ? channelNames.value : ['mock']))
 
 type PayOption = { value: string; labelKey: string }
 
@@ -181,18 +185,13 @@ const payOptions = computed<PayOption[]>(() => {
   return opts
 })
 
-onMounted(async () => {
+// 默认选中首个可用渠道，避免提交到已禁用渠道
+if (!payOptions.value.some(o => o.value === form.payment)) {
+  form.payment = payOptions.value[0]?.value || 'card'
+}
+
+onMounted(() => {
   cartStore.loadCart({ country: form.country, region: form.state })
-  try {
-    const res = await fetchPaymentChannels()
-    const usable = (res?.channels || []).filter(c => c.available).map(c => c.channel)
-    if (usable.length) availableChannels.value = usable
-  } catch {
-    // 接口不可用（旧后端/网络异常）时回退到 mock 网关，保证结账流程不中断
-  }
-  if (!payOptions.value.some(o => o.value === form.payment)) {
-    form.payment = payOptions.value[0]?.value || 'card'
-  }
 })
 
 // 辖区变化后重新报价：税费由后端按国家/州省命中税率表返回，前端不硬编码税率

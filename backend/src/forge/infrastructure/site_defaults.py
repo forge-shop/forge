@@ -252,7 +252,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "shoppingInfo": {
         "delivery": {"enabled": True, "handlingDays": 2, "transitMinDays": 5, "transitMaxDays": 10},
         "importFee": {"enabled": False, "amount": None, "label": ""},
-        "paymentMethods": {"enabled": True, "methods": ["card", "paypal", "apple_pay", "google_pay"]},
+        # methods 已退役：前台付款方式标签由支付通道（/orders/payment-channels）联动决定
+        "paymentMethods": {"enabled": True},
     },
     # 法务信息（组1 店铺基础）：对外法务事实的唯一数据源。
     # CMS 法务页正文使用 {{COMPANY_LEGAL_NAME}} 等占位符，渲染时由此块注入

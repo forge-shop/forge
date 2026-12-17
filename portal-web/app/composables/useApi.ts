@@ -7,6 +7,8 @@ export interface PaymentChannelInfo {
   flow: string // redirect | popup | qr | client_token | mock
   supports_refund: boolean
   supported_currencies: string[]
+  /** 该渠道对应的前台付款方式标签（card / paypal / apple_pay / google_pay） */
+  display_methods?: string[]
   available: boolean
 }
 

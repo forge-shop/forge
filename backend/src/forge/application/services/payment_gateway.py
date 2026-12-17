@@ -52,6 +52,10 @@ class ChannelCapabilities:
     supports_refund: bool = False
     supports_subscription: bool = False
     supported_currencies: tuple[str, ...] = ("USD", "EUR", "GBP")
+    # 前台「付款方式」展示标签（card / paypal / apple_pay / google_pay）：
+    # 渠道启用且凭证可用时，C 端商品页与结账页据 /orders/payment-channels 联动渲染，
+    # 店铺设置不再手工勾选付款方式，避免与支付通道配置脱钩。
+    display_methods: tuple[str, ...] = ("card",)
 
 
 @dataclass
@@ -209,7 +213,7 @@ class MockPaymentChannel(PaymentChannel):
     """
 
     channel = "mock"
-    capabilities = ChannelCapabilities(flow="mock", supports_refund=True)
+    capabilities = ChannelCapabilities(flow="mock", supports_refund=True, display_methods=("card",))
 
     def __init__(self) -> None:
         self._confirmed: set[str] = set()

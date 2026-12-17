@@ -144,6 +144,8 @@ class StripeChannel(PaymentChannel):
         flow="redirect",
         supports_refund=True,
         supported_currencies=SUPPORTED_CURRENCIES,
+        # Stripe 收单同时支持卡组织与钱包，前台付款方式据此联动展示
+        display_methods=("card", "apple_pay", "google_pay"),
     )
 
     def __init__(self, transport: httpx.AsyncBaseTransport | None = None) -> None:
