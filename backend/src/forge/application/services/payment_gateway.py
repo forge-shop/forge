@@ -125,7 +125,7 @@ class PaymentIntent:
     amount: int  # minor units (cents)
     currency: str
     status: str  # requires_payment_method | succeeded | requires_capture
-    method: str  # card | paypal
+    method: str  # card | paypal | mock
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 
@@ -198,7 +198,9 @@ class PaymentChannel(ABC):
 # Mock channel (test-cards: 4242... success, 4000 0000 0000 0002 decline)
 # ---------------------------------------------------------------------------
 
-_SUPPORTED_METHODS = {"card", "paypal"}
+# mock 是独立付款方式（前台标签为「测试支付」），不再伪装成信用卡；
+# 同时保留 card / paypal 以兼容历史订单与卡拒付等测试场景
+_SUPPORTED_METHODS = {"card", "paypal", "mock"}
 _SUCCESS_CARDS = {"4242424242424242"}
 _DECLINE_CARDS = {"4000000000000002"}
 
@@ -213,7 +215,9 @@ class MockPaymentChannel(PaymentChannel):
     """
 
     channel = "mock"
-    capabilities = ChannelCapabilities(flow="mock", supports_refund=True, display_methods=("card",))
+    # display_methods 是该渠道向顾客展示的付款方式：mock 展示自身（测试支付），
+    # 卡支付由真正支持卡的渠道（stripe）声明，避免维度混淆
+    capabilities = ChannelCapabilities(flow="mock", supports_refund=True, display_methods=("mock",))
 
     def __init__(self) -> None:
         self._confirmed: set[str] = set()

@@ -230,6 +230,7 @@
     "importFeeIncluded": "Import fees included",
     "paymentMethods": "Payment Methods",
     "paymentCard": "Card",
+    "paymentMock": "Test payment (no charge)",
     "videoNotSupported": "Your browser does not support the video tag.",
     "readMore": "Read more",
     "showLess": "Show less"
@@ -283,6 +284,8 @@
     "paypal": "PayPal",
     "stripe": "Card / Apple Pay / Google Pay (Stripe)",
     "stripeRedirect": "You'll be redirected to Stripe's secure checkout to finish payment.",
+    "redirectNote": "You'll be redirected to the payment provider to finish payment.",
+    "paymentUnavailable": "No payment method is available right now. Please contact support.",
     "cardNumber": "Card Number",
     "expiryDate": "Expiry Date",
     "cvc": "CVC",

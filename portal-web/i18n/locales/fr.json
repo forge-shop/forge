@@ -230,6 +230,7 @@
     "importFeeIncluded": "Frais d'importation inclus",
     "paymentMethods": "Moyens de paiement",
     "paymentCard": "Carte",
+    "paymentMock": "Paiement test (sans débit)",
     "videoNotSupported": "Votre navigateur ne prend pas en charge la lecture vidéo.",
     "readMore": "Voir plus",
     "showLess": "Voir moins"
@@ -283,6 +284,8 @@
     "paypal": "PayPal",
     "stripe": "Carte / Apple Pay / Google Pay (Stripe)",
     "stripeRedirect": "Vous serez redirigé vers le paiement sécurisé Stripe.",
+    "redirectNote": "Vous serez redirigé vers le site du prestataire pour finaliser le paiement.",
+    "paymentUnavailable": "Aucun moyen de paiement n'est disponible pour le moment. Veuillez contacter le support.",
     "cardNumber": "Numéro de carte",
     "expiryDate": "Date d'expiration",
     "cvc": "CVC",

@@ -230,6 +230,7 @@
     "importFeeIncluded": "含进口费",
     "paymentMethods": "付款方式",
     "paymentCard": "银行卡",
+    "paymentMock": "测试支付（不扣款）",
     "videoNotSupported": "您的浏览器不支持视频播放。",
     "readMore": "查看更多",
     "showLess": "收起"
@@ -283,6 +284,8 @@
     "paypal": "PayPal",
     "stripe": "信用卡 / Apple Pay / Google Pay（Stripe）",
     "stripeRedirect": "将跳转到 Stripe 安全收银台完成支付。",
+    "redirectNote": "将跳转到支付渠道页面完成付款。",
+    "paymentUnavailable": "当前暂无可用支付方式，请联系客服。",
     "cardNumber": "卡号",
     "expiryDate": "有效期",
     "cvc": "CVC",

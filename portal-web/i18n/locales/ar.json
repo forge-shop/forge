@@ -230,6 +230,7 @@
     "importFeeIncluded": "رسوم الاستيراد مشمولة",
     "paymentMethods": "طرق الدفع",
     "paymentCard": "بطاقة",
+    "paymentMock": "دفع تجريبي (بدون خصم)",
     "videoNotSupported": "متصفحك لا يدعم تشغيل الفيديو.",
     "readMore": "اقرأ المزيد",
     "showLess": "عرض أقل"
@@ -283,6 +284,8 @@
     "paypal": "باي بال",
     "stripe": "بطاقة / Apple Pay / Google Pay (Stripe)",
     "stripeRedirect": "سيتم تحويلك إلى صفحة الدفع الآمنة من Stripe لإتمام العملية.",
+    "redirectNote": "سيتم تحويلك إلى صفحة مزود الدفع لإتمام العملية.",
+    "paymentUnavailable": "لا توجد وسيلة دفع متاحة حاليًا. يرجى التواصل مع الدعم.",
     "cardNumber": "رقم البطاقة",
     "expiryDate": "تاريخ الانتهاء",
     "cvc": "رمز التحقق",

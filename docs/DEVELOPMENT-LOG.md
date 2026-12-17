@@ -355,3 +355,19 @@ PROCURING → PROCURE_FAILED (采购失败)
 - 默认站点配置 `infrastructure/site_defaults.py`：`paymentMethods.enabled=true`、`methods=[]`。
 - 质量门槛：`ruff check` / `ruff format --check` 通过；后端改动 6 文件 mypy(strict) 通过（本地按项目配置执行时 SQLAlchemy 2.x 已移除 `sqlalchemy.ext.mypy.plugin`，改用等价临时配置仅去插件）；portal-web eslint 0 error（7 个既有 void element 风格 warning）；admin `vue-tsc` 无业务源码类型错误（仅依赖声明噪声）。
 - 运行态验证（backend / portal-web / admin 三容器重建，统一走 `127.0.0.1:8080` 网关）：默认启用 mock+paypal 时接口返回 `display_methods`，商品页显示 `Card, PayPal`；临时把 `app_settings.payment` 改为仅 mock，接口与商品页同步收敛为 `Card`，恢复原配置后回到 `Card, PayPal`，证明标签确实随通道联动；admin 打包产物含新提示文案、旧勾选逻辑已移除。
+
+---
+
+## 2026-12-18 支付通道与付款方式彻底解耦（修正 mock 冒充信用卡）
+
+- 维度拆分：`channel`（真正收单的实现）与 `payment_method`（顾客看到的付款方式）分离。`MockPaymentChannel.capabilities.display_methods` 由 `("card",)` 改为 `("mock",)`，卡支付只由真正支持卡的 Stripe 声明，mock 不再伪装成信用卡。
+- 后端 `/api/v1/orders/payment-channels` 新增 `method_channels`（付款方式 → 支持它的可用通道列表，顺序即渠道优先级）：前端据此决定每次提交落到哪个通道，不再靠渠道名硬编码推断；`available=false` 的通道不参与映射，其声明的方式随之隐藏。
+- `VALID_PAYMENT_METHODS` 纳入 `mock`（`card`/`paypal`/`stripe`/`mock`），`POST /orders` 与 `POST /orders/{no}/pay` 统一校验；`PaymentSessionCreate` 新增可选 `method` 字段，作为付款方式元数据写入会话（通道由 `channel` 决定），前端创建会话时补传。
+- `capture_payment` 付款方式原样落库（含 mock），仅未知历史值退回 mock；`_channel_for_order` 对无 channel 元数据的旧单按 `paypal`/`stripe` 自身渠道解析，其余（card/mock/未知）走 mock。
+- 前端 `usePaymentMethods` 重写为返回 `PaymentMethodOption { method, channel, flow, label }`：元数据聚合来自 `display_methods`，所属通道取 `method_channels` 首选，`mock` 走 i18n `products.paymentMock`；`checkout.vue`、`orders/[id].vue` 删除硬编码 `payOptions` 与 `['mock']` 兜底，改为按付款方式渲染，redirect/popup 方式按其背后通道拉起收银台，仅 `card` 校验卡号与 Luhn；接口异常时展示「暂无可用支付方式」而不是静默假支付。
+- i18n 五语（en/zh/de/fr/ar）补齐 `products.paymentMock`（Test payment (no charge) / 测试支付（不扣款））、`checkout.redirectNote`、`checkout.paymentUnavailable`。
+- 质量门槛：`ruff check` / `ruff format --check` 通过；`orders.py` + `payment_gateway.py` mypy(strict) 通过（容器内按 lock 的 SQLAlchemy 2.0.52 执行）；portal-web `eslint` 0 error（155 既有 warning）、`nuxt typecheck` 退出码 0。
+- 运行态验证（backend / portal-web / admin 全量重建，全部经 `127.0.0.1:8080` 网关）：
+  - 仅启用 mock：接口 `display_methods=["mock"]`、`method_channels={"mock":["mock"]}`，商品页付款方式行显示 `Test payment (no charge)`，无 Card；
+  - 临时启用 mock + paypal + stripe（stripe 无凭证）：接口返回三者，`method_channels` 只含 mock/paypal，Card 不出现，商品页显示 `Test payment (no charge), PayPal`；
+  - 重建后默认配置（mock + paypal）下商品页显示 `Test payment (no charge), PayPal`，`Card` 仅在 Stripe 配置凭证后出现。

@@ -7,10 +7,13 @@ export interface PaymentChannelInfo {
   flow: string // redirect | popup | qr | client_token | mock
   supports_refund: boolean
   supported_currencies: string[]
-  /** 该渠道对应的前台付款方式标签（card / paypal / apple_pay / google_pay） */
+  /** 该渠道向顾客展示的付款方式（card / paypal / apple_pay / google_pay / mock） */
   display_methods?: string[]
   available: boolean
 }
+
+/** 付款方式 -> 支持它的可用通道（顺序即后端渠道优先级） */
+export type PaymentMethodChannels = Record<string, string[]>
 
 export function useApi() {
   const API_BASE = useRuntimeConfig().public.apiBase;
@@ -153,12 +156,19 @@ export function useApi() {
   };
 
   // 多渠道支付（P0）：站点启用的支付渠道（含可用性与 flow），供结账/支付弹窗渲染
-  const fetchPaymentChannels = async (): Promise<{ channels: PaymentChannelInfo[] }> => {
-    return (await authFetch(`${API_BASE}/orders/payment-channels`)) as { channels: PaymentChannelInfo[] };
+  const fetchPaymentChannels = async (): Promise<{ channels: PaymentChannelInfo[]; method_channels?: PaymentMethodChannels }> => {
+    return (await authFetch(`${API_BASE}/orders/payment-channels`)) as {
+      channels: PaymentChannelInfo[];
+      method_channels?: PaymentMethodChannels;
+    };
   };
 
   // 多渠道支付（P0）：创建支付会话（mock/paypal/stripe 等渠道）
-  const createPaymentSession = async (orderNumber: string, data: { channel: string; return_url?: string; cancel_url?: string }) => {
+  // 多渠道支付（P0）：创建支付会话。channel 为收单通道，method 为顾客选择的付款方式（用于元数据）
+  const createPaymentSession = async (
+    orderNumber: string,
+    data: { channel: string; method?: string; return_url?: string; cancel_url?: string },
+  ) => {
     return authFetch(`${API_BASE}/orders/${orderNumber}/payment-session`, {
       method: "POST",
       body: data,

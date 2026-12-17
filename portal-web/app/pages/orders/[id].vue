@@ -546,21 +546,23 @@
             <div class="grid grid-cols-2 gap-3">
               <button
                 v-for="opt in payOptions"
-                :key="opt.value"
+                :key="opt.method"
                 type="button"
                 class="border rounded-lg px-4 py-3 text-sm font-medium flex items-center justify-center gap-2 transition"
-                :class="payForm.method === opt.value ? 'border-indigo-600 ring-1 ring-indigo-600 text-indigo-700' : 'border-neutral-300 dark:border-neutral-700 text-neutral-600 dark:text-neutral-400 dark:text-neutral-400 hover:border-neutral-400'"
-                @click="payForm.method = opt.value"
+                :class="payForm.method === opt.method ? 'border-indigo-600 ring-1 ring-indigo-600 text-indigo-700' : 'border-neutral-300 dark:border-neutral-700 text-neutral-600 dark:text-neutral-400 dark:text-neutral-400 hover:border-neutral-400'"
+                @click="payForm.method = opt.method"
               >
-                <svg v-if="opt.value === 'card'" class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M20 4H4a2 2 0 00-2 2v12a2 2 0 002 2h16a2 2 0 002-2V6a2 2 0 00-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z"/></svg>
-                <span v-else-if="opt.value === 'paypal'" class="font-bold italic">Pay<span class="text-blue-600">Pal</span></span>
+                <svg v-if="opt.method === 'card'" class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M20 4H4a2 2 0 00-2 2v12a2 2 0 002 2h16a2 2 0 002-2V6a2 2 0 00-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z"/></svg>
+                <span v-else-if="opt.method === 'paypal'" class="font-bold italic">Pay<span class="text-blue-600">Pal</span></span>
                 <svg v-else class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm0 3c1.7 0 3.2.6 4.4 1.6L14.7 8.4A4 4 0 0012 7.5V5zm-4.4 2.4l1.7 1.7A4 4 0 008.5 12h3.1l2.3-2.3c.4.7.6 1.5.6 2.3h1.9c0-1.7-.6-3.2-1.6-4.4l1.8-1.8A7.5 7.5 0 0119.5 12h-1.9a5.6 5.6 0 01-1.1 3.4l1.8 1.8A7.5 7.5 0 014.5 12H6a5.6 5.6 0 001.6 4z"/></svg>
-                {{ $t(opt.labelKey) }}
+                {{ opt.label }}
               </button>
             </div>
+            <p v-if="methodsPending" class="mt-3 text-sm text-neutral-500 dark:text-neutral-400">{{ $t('common.loading') }}</p>
+            <p v-else-if="noPaymentMethod" class="mt-3 text-sm text-red-600">{{ $t('checkout.paymentUnavailable') }}</p>
           </div>
 
-          <p v-if="payForm.method === 'stripe'" class="mb-4 text-xs text-neutral-500 dark:text-neutral-400">{{ $t('checkout.stripeRedirect') }}</p>
+          <p v-if="payOptions.find(o => o.method === payForm.method)?.flow === 'redirect'" class="mb-4 text-xs text-neutral-500 dark:text-neutral-400">{{ $t('checkout.redirectNote') }}</p>
 
           <div v-if="payForm.method === 'card'" class="space-y-3 mb-4">
             <p class="text-xs text-amber-600">{{ $t('checkout.testCardHint') }}</p>
@@ -732,6 +734,7 @@ import { useOrderStore } from '~/stores/order'
 import { useApi } from '~/composables/useApi'
 import { useCurrency } from '~/composables/useCurrency'
 import { RETURN_REASON_CODES, returnReasonLabel } from '~/utils/returnReason'
+import type { PaymentMethodOption } from '~/composables/usePaymentMethods'
 
 definePageMeta({
   middleware: 'auth',
@@ -741,7 +744,7 @@ const route = useRoute()
 const router = useRouter()
 const localePath = useLocalePath()
 const orderStore = useOrderStore()
-const { fetchShipments, fetchReturnEligibility, createReturn, fetchMyReturns, cancelReturn, submitReturnShipment, createPaymentSession, capturePayment, fetchPaymentChannels } = useApi()
+const { fetchShipments, fetchReturnEligibility, createReturn, fetchMyReturns, cancelReturn, submitReturnShipment, createPaymentSession, capturePayment } = useApi()
 const { toMessage, resolveCode } = useApiError()
 const { toast } = useToast()
 const { t } = useI18n()
@@ -779,19 +782,14 @@ const showPayModal = ref(false)
 const paying = ref(false)
 const cardError = ref('')
 const payForm = ref({
-  method: 'card' as 'card' | 'paypal' | 'stripe',
+  // 付款方式 key：由 /orders/payment-channels 的 display_methods 决定，前端不枚举
+  method: '',
   card: { name: '', number: '', expiry: '', cvv: '' },
 })
 
-// 站点启用的支付渠道（后端 /orders/payment-channels），未配置凭证的渠道不展示
-const availableChannels = ref<string[]>(['mock'])
-const payOptions = computed(() => {
-  const opts: { value: 'card' | 'paypal' | 'stripe'; labelKey: string }[] = []
-  if (availableChannels.value.includes('stripe')) opts.push({ value: 'stripe', labelKey: 'checkout.stripe' })
-  if (availableChannels.value.includes('paypal')) opts.push({ value: 'paypal', labelKey: 'checkout.paypal' })
-  if (availableChannels.value.includes('mock')) opts.push({ value: 'card', labelKey: 'checkout.creditCard' })
-  return opts
-})
+// 付款方式（后端 /orders/payment-channels 联动）：付款方式 -> 实际收单通道由后端 method_channels 给出，
+// 不再按渠道名硬编码（mock 也不再伪装成信用卡）
+const { options: payOptions, noPaymentMethod, pending: methodsPending } = await usePaymentMethods()
 
 // ---- Review ----
 const reviewTarget = ref<any>(null)
@@ -837,10 +835,10 @@ const isReviewed = (itemId: string) => orderStore.reviewedItemIds.has(String(ite
 
 const openPayModal = () => {
   const preferred = order.value?.payment_method
-  const usable = payOptions.value.map(o => o.value)
-  const initial = usable.includes(preferred as any)
-    ? (preferred as 'card' | 'paypal' | 'stripe')
-    : (payOptions.value[0]?.value || 'card')
+  const usable = payOptions.value.map(o => o.method)
+  const initial = usable.includes(String(preferred || ''))
+    ? String(preferred)
+    : (payOptions.value[0]?.method || '')
   payForm.value = { method: initial, card: { name: '', number: '', expiry: '', cvv: '' } }
   cardError.value = ''
   showPayModal.value = true
@@ -879,12 +877,18 @@ const cardNumberText = computed({
 
 const doPay = async () => {
   cardError.value = ''
-  // 托管收银台渠道（PayPal / Stripe）：payment-session -> 跳转支付 -> payment-capture
-  if (payForm.value.method === 'paypal' || payForm.value.method === 'stripe') {
-    await doRedirectChannel(payForm.value.method)
+  const option = payOptions.value.find(o => o.method === payForm.value.method)
+  // 后台停用通道后选项可能已消失，此时不允许提交，避免打到已禁用通道
+  if (!option) {
+    cardError.value = t('checkout.paymentUnavailable')
     return
   }
-  if (payForm.value.method === 'card') {
+  // 托管收银台渠道（flow=redirect/popup，如 PayPal / Stripe）：payment-session -> 跳转 -> payment-capture
+  if (option.flow === 'redirect' || option.flow === 'popup') {
+    await doRedirectChannel(option)
+    return
+  }
+  if (option.method === 'card') {
     const card = payForm.value.card
     if (!card.name || !card.number || !card.expiry || !card.cvv) {
       cardError.value = t('checkout.invalidCard')
@@ -900,8 +904,9 @@ const doPay = async () => {
     // 模拟真实支付网关跳转/风控耗时，避免“秒付成功”造成不真实感
     await new Promise((resolve) => setTimeout(resolve, 1500))
     await orderStore.payOrder(orderId.value, {
-      payment_method: payForm.value.method,
-      card: payForm.value.method === 'card' ? { ...payForm.value.card } : undefined,
+      // 付款方式原样落库（含 mock 作为独立测试支付方式），通道由后端按方式解析
+      payment_method: option.method,
+      card: option.method === 'card' ? { ...payForm.value.card } : undefined,
     })
     showPayModal.value = false
     toast.success(t('orders.paySuccess'))
@@ -914,15 +919,17 @@ const doPay = async () => {
 }
 
 // 托管收银台链路：创建会话 -> 有跳转地址则跳渠道页，回跳后由 onMounted 捕获；无则直接捕获
-// PayPal 用 approve_url，Stripe 用 redirect_url；会话暂存 key 与回跳参数一一对应
-const doRedirectChannel = async (channel: 'paypal' | 'stripe') => {
+// 回跳参数沿用 pp（PayPal）/ st（其余托管渠道），与 onMounted 的捕获分支一一对应
+const doRedirectChannel = async (option: PaymentMethodOption) => {
   paying.value = true
   cardError.value = ''
+  const channel = option.channel
   const flag = channel === 'paypal' ? 'pp' : 'st'
   try {
     const base = window.location.origin + window.location.pathname
     const session = await createPaymentSession(orderId.value, {
       channel,
+      method: option.method,
       return_url: `${base}?${flag}=1`,
       cancel_url: base,
     })
@@ -931,14 +938,12 @@ const doRedirectChannel = async (channel: 'paypal' | 'stripe') => {
     }
     // 记录会话供渠道回跳后完成支付
     sessionStorage.setItem(`forge_${flag}_${orderId.value}`, JSON.stringify({ session_id: session.session_id, ts: Date.now() }))
-    const redirectUrl = channel === 'stripe'
-      ? (session.redirect_url || session.approve_url)
-      : session.approve_url
+    const redirectUrl = session.redirect_url || session.approve_url
     if (redirectUrl) {
       window.location.href = redirectUrl
       return
     }
-    // 无跳转地址（如 mock 渠道演示）：直接捕获完成
+    // 无跳转地址的托管渠道：直接捕获完成
     await capturePayment(orderId.value, { session_id: session.session_id })
     showPayModal.value = false
     toast.success(t('orders.paySuccess'))
@@ -1271,14 +1276,6 @@ const doSubmitShipment = async () => {
 
 onMounted(async () => {
   try {
-    // 支付渠道能力（未配置凭证的渠道后端会标记 available=false）
-    try {
-      const res = await fetchPaymentChannels()
-      const usable = (res?.channels || []).filter(c => c.available).map(c => c.channel)
-      if (usable.length) availableChannels.value = usable
-    } catch {
-      // 渠道接口异常时回退到 mock 网关，保证支付弹窗仍可用
-    }
     await orderStore.loadOrderDetail(orderId.value)
     order.value = orderStore.currentOrder
     orderStore.loadMyReviews()

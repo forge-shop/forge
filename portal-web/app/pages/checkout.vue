@@ -79,15 +79,17 @@
           <div class="space-y-3">
             <label
               v-for="opt in payOptions"
-              :key="opt.value"
+              :key="opt.method"
               class="flex items-center gap-3 p-3 border rounded-lg cursor-pointer"
-              :class="form.payment === opt.value ? 'border-accent-500 bg-accent-50' : 'border-neutral-200 dark:border-neutral-700/60'"
+              :class="form.payment === opt.method ? 'border-accent-500 bg-accent-50' : 'border-neutral-200 dark:border-neutral-700/60'"
             >
-              <input v-model="form.payment" type="radio" :value="opt.value" class="text-accent-600 focus:ring-accent-500" />
-              <span class="text-sm font-medium text-neutral-900 dark:text-neutral-100">{{ $t(opt.labelKey) }}</span>
+              <input v-model="form.payment" type="radio" :value="opt.method" class="text-accent-600 focus:ring-accent-500" />
+              <span class="text-sm font-medium text-neutral-900 dark:text-neutral-100">{{ opt.label }}</span>
             </label>
           </div>
-          <p v-if="form.payment === 'stripe'" class="mt-3 text-xs text-neutral-500 dark:text-neutral-400">{{ $t('checkout.stripeRedirect') }}</p>
+          <p v-if="methodsPending" class="text-sm text-neutral-500 dark:text-neutral-400">{{ $t('common.loading') }}</p>
+          <p v-else-if="noPaymentMethod" class="text-sm text-red-600">{{ $t('checkout.paymentUnavailable') }}</p>
+          <p v-if="selectedOption?.flow === 'redirect'" class="mt-3 text-xs text-neutral-500 dark:text-neutral-400">{{ $t('checkout.redirectNote') }}</p>
           <p class="mt-4 text-xs text-neutral-500 dark:text-neutral-400 dark:text-neutral-400">{{ $t('checkout.payAfterOrderNote') }}</p>
         </div>
       </div>
@@ -125,7 +127,7 @@
         </div>
         <button
           class="w-full mt-6 py-3 bg-accent-600 text-white rounded-lg hover:bg-accent-500 transition font-medium disabled:opacity-50"
-          :disabled="submitting"
+          :disabled="submitting || !payOptions.length"
           @click="placeOrder"
         >
           {{ submitting ? $t('checkout.placingOrder') : $t('checkout.placeOrder') }}
@@ -141,6 +143,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useCartStore } from '~/stores/cart'
 import { useApi } from '~/composables/useApi'
 import { useCurrency } from '~/composables/useCurrency'
+import type { PaymentMethodOption } from '~/composables/usePaymentMethods'
 
 definePageMeta({
   middleware: 'auth',
@@ -164,31 +167,25 @@ const form = reactive({
   zipCode: '',
   country: 'US',
   state: '',
-  payment: 'card',
+  payment: '',
 })
 
-// 可用支付渠道（后端 /orders/payment-channels）：与商品页共用同一 composable，
-// 未配置凭证或未启用的渠道不展示
-const { channelNames } = await usePaymentMethods()
+// 付款方式（后端 /orders/payment-channels 联动）：与商品页共用同一 composable，
+// 未启用或未配置凭证的通道不会贡献任何付款方式
+const { options: payOptions, noPaymentMethod, pending: methodsPending } = await usePaymentMethods()
 
-// 接口异常时沿用 mock 网关兜底，保证结账流程不中断
-const availableChannels = computed(() => (channelNames.value.length ? channelNames.value : ['mock']))
+type PayOption = PaymentMethodOption
 
-type PayOption = { value: string; labelKey: string }
+// 选中项的支付流程（redirect 类通道下单后需到渠道页完成支付）
+const selectedOption = computed(() => payOptions.value.find(o => o.method === form.payment))
 
-// 渠道名 -> 订单 payment_method：mock 网关对外表现为「信用卡」选项
-const payOptions = computed<PayOption[]>(() => {
-  const opts: PayOption[] = []
-  if (availableChannels.value.includes('stripe')) opts.push({ value: 'stripe', labelKey: 'checkout.stripe' })
-  if (availableChannels.value.includes('paypal')) opts.push({ value: 'paypal', labelKey: 'checkout.paypal' })
-  if (availableChannels.value.includes('mock')) opts.push({ value: 'card', labelKey: 'checkout.creditCard' })
-  return opts
-})
-
-// 默认选中首个可用渠道，避免提交到已禁用渠道
-if (!payOptions.value.some(o => o.value === form.payment)) {
-  form.payment = payOptions.value[0]?.value || 'card'
+// 默认选中首个可用付款方式，避免提交到已禁用通道
+if (!payOptions.value.some(o => o.method === form.payment)) {
+  form.payment = payOptions.value[0]?.method || ''
 }
+watch(payOptions, (opts) => {
+  if (!opts.some(o => o.method === form.payment)) form.payment = opts[0]?.method || ''
+})
 
 onMounted(() => {
   cartStore.loadCart({ country: form.country, region: form.state })
@@ -210,6 +207,11 @@ async function placeOrder() {
   error.value = ''
   if (!cartStore.items.length) {
     error.value = t('cart.emptyTitle')
+    return
+  }
+  // 没有任何可用付款方式时不允许下单：避免生成一笔必然无法支付的订单
+  if (!form.payment) {
+    error.value = t('checkout.paymentUnavailable')
     return
   }
   submitting.value = true
