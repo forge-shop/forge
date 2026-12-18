@@ -38,6 +38,7 @@ from decimal import Decimal
 from typing import Any
 
 from forge.api.errors import APIError, ErrorCode
+from forge.application.services.payment_spec import ChannelSpec
 
 # ---------------------------------------------------------------------------
 # Domain DTOs (unified, channel-agnostic)
@@ -148,10 +149,16 @@ class PaymentChannel(ABC):
 
     A channel must implement all four methods; capability flags in
     ``capabilities`` tell the caller which optional paths are safe to use.
+
+    ``spec`` declares the admin-configurable credential fields for this
+    channel; the admin payment config page, enable/disable validation and
+    credential-saving validation all read it via ``ChannelSpecRegistry``, so
+    adding a channel only requires touching its own adapter file.
     """
 
     channel: str
     capabilities: ChannelCapabilities
+    spec: ChannelSpec
 
     @property
     def configured(self) -> bool:
@@ -162,6 +169,19 @@ class PaymentChannel(ABC):
         storefront instead of letting the customer hit a hard error.
         """
         return True
+
+    async def probe(self) -> dict[str, Any]:
+        """Read-only connectivity probe used by the admin "test" button.
+
+        Default: channels that need no credentials also need no probe. Channels
+        talking to a provider override this with a non-billing request
+        (account balance / OAuth token) so nothing is ever charged.
+        """
+        return {
+            "channel": self.channel,
+            "ok": True,
+            "message": "该渠道无需凭证，无需测试。",
+        }
 
     @abstractmethod
     async def create_session(
@@ -200,6 +220,13 @@ class PaymentChannel(ABC):
 
 # mock 是独立付款方式（前台标签为「测试支付」），不再伪装成信用卡；
 # 同时保留 card / paypal 以兼容历史订单与卡拒付等测试场景
+MOCK_SPEC = ChannelSpec(
+    channel="mock",
+    name="Mock 测试支付",
+    description="本地/QA 专用无真实扣款渠道；生产站点应关闭，避免用户选到假支付。",
+    order=90,
+)
+
 _SUPPORTED_METHODS = {"card", "paypal", "mock"}
 _SUCCESS_CARDS = {"4242424242424242"}
 _DECLINE_CARDS = {"4000000000000002"}
@@ -218,6 +245,7 @@ class MockPaymentChannel(PaymentChannel):
     # display_methods 是该渠道向顾客展示的付款方式：mock 展示自身（测试支付），
     # 卡支付由真正支持卡的渠道（stripe）声明，避免维度混淆
     capabilities = ChannelCapabilities(flow="mock", supports_refund=True, display_methods=("mock",))
+    spec = MOCK_SPEC
 
     def __init__(self) -> None:
         self._confirmed: set[str] = set()

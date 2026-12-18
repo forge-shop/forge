@@ -383,3 +383,24 @@ PROCURING → PROCURE_FAILED (采购失败)
   - 多通道时关闭单个通道正常返回剩余集合；
   - 验证后已恢复原启用集合 `['stripe','paypal','mock']`；
   - admin 构建产物 `payment-config-*.js` 已包含新提示文案与禁用逻辑。
+
+---
+
+## 2026-12-18 前端依赖安全升级（修复 CI test-frontend 审计失败）
+
+- 背景：PR #114 `test-frontend` 失败于 `pnpm audit --prod --audit-level=high`，命中 `vite@7.3.7` 的 GHSA-p4f5-76q4-ffq7（dev server 网络暴露 RCE）。dev 依赖树未变而 advisory 库新增披露，任何 PR 当日都会失败，故独立 hotfix 处理。
+- 变更：`portal-web/pnpm-workspace.yaml` 的 `overrides` 中 `vite@^7` 由 `7.3.7` 提升至 `7.3.8`，并据此刷新 `portal-web/pnpm-lock.yaml`。dev 基线已含 `tar: 8.0.2`、`cross-spawn: 7.1.1`、`ws: 8.23.0` 等既有修复，本次不再重复调整。
+- 说明：pnpm v11 只读取 `pnpm-workspace.yaml` 的 `overrides`，写在 `package.json` 的 `pnpm.overrides` 会被忽略。
+- 验证：`pnpm audit --prod --audit-level=high` 退出码 0（剩余 2 high / 2 critical 均为 `auditConfig.ignoreGhsas` 已登记的上游未修复项）；`pnpm lint` 0 error；`pnpm test` 67 passed；`pnpm typecheck` 通过；`pnpm build` 以 Vite 7.3.8 完成 Nuxt 构建。
+- 分支：`hotfix/vite-7.3.8`，从 dev 基线拉出，待 CI 通过后合并。
+
+## 2026-12-19 支付通道规格内聚（spec 归位到适配器）
+- 背景：通道字段 / 已配置条件 / 展示顺序写死在 payment_config_service（STRIPE_SPEC / PAYPAL_SPEC / MOCK_SPEC + CHANNEL_ORDER），新增一条通道要同时改适配器和配置服务两处，易漏
+- 新增 backend/src/forge/application/services/payment_spec.py：CredentialField / ChannelSpec / ChannelSpecRegistry，按 spec.order 排序；registry 从通道注册表聚合各适配器声明的 spec
+- payment_gateway.py：PaymentChannel 增加 spec 契约与默认只读 probe()（无凭证渠道直接返回 ok），MockPaymentChannel 声明 MOCK_SPEC(order=90)
+- payment_stripe.py / payment_channels.py：各自声明 STRIPE_SPEC(order=10) / PAYPAL_SPEC(order=20)，凭证字段与 configured_when 随适配器走；新增 probe() 调只读接口（Stripe /v1/balance、PayPal /v1/oauth2/token），不产生扣款
+- payment_config_service.py：删除三份 SPEC 与 CHANNEL_ORDER，删除 _test_stripe / _test_paypal，test_channel() 统一走适配器 probe()，启停与凭证校验改由 spec registry 驱动（净减 208 行）
+- 新增 backend/tests/unit/application/test_payment_spec_registry.py：注册通道均有 spec、spec.channel 与注册名一致、Admin 顺序 stripe/paypal/mock、字段归属适配器、未注册通道被拒、probe 各分支
+- 验证：pytest 159 passed（tests/unit/application）、ruff check 通过、ruff format 136 files；mypy 对改动文件无报错（容器内仅剩缺 types-python-jose / passlib stub 的环境噪音）；backend 镜像 --no-cache 重建后容器 healthy，GET /api/v1/orders/payment-channels 200，Admin 侧 load_channel_states 顺序 stripe/paypal/mock，test_channel mock 通过、stripe 未配置提示明确
+- 效果：新增支付通道只需写一个适配器文件（spec + probe + 业务方法），Admin 表单、启停校验、C 端付款方式可用性自动生效
+- 分支：refactor/payment-spec-registry，从已合并 PR #115 的 dev（8e8c87b）拉出

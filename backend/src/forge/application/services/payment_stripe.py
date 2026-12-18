@@ -60,6 +60,7 @@ from forge.application.services.payment_gateway import (
     RefundResult,
     WebhookEvent,
 )
+from forge.application.services.payment_spec import ChannelSpec, CredentialField
 
 # Currencies that Stripe treats as having no minor unit (amount is the
 # integer major value). Sending "amount * 100" for these is rejected.
@@ -136,6 +137,41 @@ def _flatten_form(prefix: str, payload: dict[str, Any], out: dict[str, str]) -> 
             out[name] = str(value)
 
 
+STRIPE_SPEC = ChannelSpec(
+    channel="stripe",
+    name="Stripe",
+    description="信用卡 / Apple Pay / Google Pay（Stripe Checkout 托管跳转，PCI 范围留在 Stripe 侧）",
+    fields=(
+        CredentialField(
+            key="STRIPE_SECRET_KEY",
+            label="Secret Key",
+            type="secret",
+            required=True,
+            placeholder="sk_live_... / sk_test_...",
+            help_text="Stripe Dashboard → Developers → API keys。测试密钥以 sk_test_ 开头。",
+        ),
+        CredentialField(
+            key="STRIPE_WEBHOOK_SECRET",
+            label="Webhook Signing Secret",
+            type="secret",
+            placeholder="whsec_...",
+            help_text="Webhook 端点 /api/v1/orders/webhooks/stripe 的签名密钥；未配置时 webhook 会被拒绝，"
+            "但客户回跳时仍可通过 capture 兜底确认支付。",
+        ),
+        CredentialField(
+            key="STRIPE_API_BASE",
+            label="API Base URL",
+            type="text",
+            placeholder="https://api.stripe.com",
+            help_text="仅在使用代理/沙箱网关时需要修改，留空即官方地址。",
+        ),
+    ),
+    configured_when=("STRIPE_SECRET_KEY",),
+    docs_url="https://dashboard.stripe.com/apikeys",
+    order=10,
+)
+
+
 class StripeChannel(PaymentChannel):
     """Stripe Checkout Session adapter (hosted redirect flow)."""
 
@@ -147,6 +183,7 @@ class StripeChannel(PaymentChannel):
         # Stripe 收单同时支持卡组织与钱包，前台付款方式据此联动展示
         display_methods=("card", "apple_pay", "google_pay"),
     )
+    spec = STRIPE_SPEC
 
     def __init__(self, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self._secret_key: str | None = None
@@ -172,6 +209,34 @@ class StripeChannel(PaymentChannel):
         """True when a secret key is present (used by /payment-channels probes)."""
         self._sync_credentials()
         return bool(self._secret_key)
+
+    async def probe(self) -> dict[str, Any]:
+        """只读连通性探测：GET /v1/balance（不产生任何扣款）。"""
+        self._sync_credentials()
+        if not self._secret_key:
+            return {"channel": self.channel, "ok": False, "message": "未配置 Secret Key。"}
+        try:
+            async with self._client() as client:
+                resp = await client.get(f"{self._base_url}/v1/balance", headers=self._auth_headers())
+        except httpx.HTTPError as exc:
+            return {"channel": self.channel, "ok": False, "message": f"网络错误：{exc}"}
+        if resp.status_code == 200:
+            try:
+                livemode = bool(resp.json().get("livemode"))
+            except Exception:  # noqa: BLE001 - 响应体结构不保证
+                livemode = False
+            mode = "live" if livemode else "test"
+            return {"channel": self.channel, "ok": True, "message": f"连接成功，密钥模式：{mode}。"}
+        detail = ""
+        try:
+            detail = str((resp.json().get("error") or {}).get("message") or "")
+        except Exception:  # noqa: BLE001 - 错误体结构不保证
+            detail = (resp.text or "")[:200]
+        return {
+            "channel": self.channel,
+            "ok": False,
+            "message": f"Stripe 返回 HTTP {resp.status_code}。{detail}".strip(),
+        }
 
     def _require_credentials(self) -> None:
         self._sync_credentials()
