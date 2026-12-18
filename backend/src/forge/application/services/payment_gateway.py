@@ -38,6 +38,7 @@ from decimal import Decimal
 from typing import Any
 
 from forge.api.errors import APIError, ErrorCode
+from forge.application.services.payment_spec import ChannelSpec
 
 # ---------------------------------------------------------------------------
 # Domain DTOs (unified, channel-agnostic)
@@ -144,10 +145,16 @@ class PaymentChannel(ABC):
 
     A channel must implement all four methods; capability flags in
     ``capabilities`` tell the caller which optional paths are safe to use.
+
+    ``spec`` declares the admin-configurable credential fields for this
+    channel; the admin payment config page, enable/disable validation and
+    credential-saving validation all read it via ``ChannelSpecRegistry``, so
+    adding a channel only requires touching its own adapter file.
     """
 
     channel: str
     capabilities: ChannelCapabilities
+    spec: ChannelSpec
 
     @property
     def configured(self) -> bool:
@@ -158,6 +165,19 @@ class PaymentChannel(ABC):
         storefront instead of letting the customer hit a hard error.
         """
         return True
+
+    async def probe(self) -> dict[str, Any]:
+        """Read-only connectivity probe used by the admin "test" button.
+
+        Default: channels that need no credentials also need no probe. Channels
+        talking to a provider override this with a non-billing request
+        (account balance / OAuth token) so nothing is ever charged.
+        """
+        return {
+            "channel": self.channel,
+            "ok": True,
+            "message": "该渠道无需凭证，无需测试。",
+        }
 
     @abstractmethod
     async def create_session(
@@ -194,6 +214,13 @@ class PaymentChannel(ABC):
 # Mock channel (test-cards: 4242... success, 4000 0000 0000 0002 decline)
 # ---------------------------------------------------------------------------
 
+MOCK_SPEC = ChannelSpec(
+    channel="mock",
+    name="Mock 测试支付",
+    description="本地/QA 专用无真实扣款渠道；生产站点应关闭，避免用户选到假支付。",
+    order=90,
+)
+
 _SUPPORTED_METHODS = {"card", "paypal"}
 _SUCCESS_CARDS = {"4242424242424242"}
 _DECLINE_CARDS = {"4000000000000002"}
@@ -210,6 +237,7 @@ class MockPaymentChannel(PaymentChannel):
 
     channel = "mock"
     capabilities = ChannelCapabilities(flow="mock", supports_refund=True)
+    spec = MOCK_SPEC
 
     def __init__(self) -> None:
         self._confirmed: set[str] = set()

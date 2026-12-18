@@ -38,6 +38,43 @@ from forge.application.services.payment_gateway import (
     RefundResult,
     WebhookEvent,
 )
+from forge.application.services.payment_spec import ChannelSpec, CredentialField
+
+PAYPAL_SPEC = ChannelSpec(
+    channel="paypal",
+    name="PayPal",
+    description="PayPal 钱包支付（Orders v2，跳转 approve 后 capture）",
+    fields=(
+        CredentialField(
+            key="PAYPAL_CLIENT_ID",
+            label="Client ID",
+            type="text",
+            required=True,
+            help_text="PayPal Developer Dashboard → REST apps。",
+        ),
+        CredentialField(
+            key="PAYPAL_CLIENT_SECRET",
+            label="Client Secret",
+            type="secret",
+            required=True,
+        ),
+        CredentialField(
+            key="PAYPAL_MODE",
+            label="运行模式",
+            type="select",
+            options=({"label": "sandbox（沙箱）", "value": "sandbox"}, {"label": "live（生产）", "value": "live"}),
+        ),
+        CredentialField(
+            key="PAYPAL_WEBHOOK_ID",
+            label="Webhook ID",
+            type="text",
+            help_text="Webhook 签名校验用；未配置时 webhook 会被拒绝，客户回跳 capture 仍可兜底。",
+        ),
+    ),
+    configured_when=("PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET"),
+    docs_url="https://developer.paypal.com/dashboard/applications",
+    order=20,
+)
 
 
 class PayPalChannel(PaymentChannel):
@@ -49,6 +86,7 @@ class PayPalChannel(PaymentChannel):
         supports_refund=True,
         supported_currencies=("USD", "EUR", "GBP", "AUD", "CAD", "JPY", "CNY"),
     )
+    spec = PAYPAL_SPEC
 
     def __init__(self) -> None:
         self._client_id: str | None = None
@@ -81,6 +119,29 @@ class PayPalChannel(PaymentChannel):
     def configured(self) -> bool:
         self._sync_credentials()
         return bool(self._client_id and self._client_secret)
+
+    async def probe(self) -> dict[str, Any]:
+        """只读连通性探测：用 client_credentials 换一次 token（不产生任何交易）。"""
+        self._sync_credentials()
+        if not self._client_id or not self._client_secret:
+            return {"channel": self.channel, "ok": False, "message": "未配置 Client ID / Client Secret。"}
+        auth = base64.b64encode(f"{self._client_id}:{self._client_secret}".encode()).decode()
+        try:
+            async with httpx.AsyncClient(timeout=20) as client:
+                resp = await client.post(
+                    f"{self._base_url}/v1/oauth2/token",
+                    headers={"Authorization": f"Basic {auth}", "Content-Type": "application/x-www-form-urlencoded"},
+                    content="grant_type=client_credentials",
+                )
+        except httpx.HTTPError as exc:
+            return {"channel": self.channel, "ok": False, "message": f"网络错误：{exc}"}
+        if resp.status_code == 200:
+            return {"channel": self.channel, "ok": True, "message": f"连接成功，模式：{self._mode}。"}
+        return {
+            "channel": self.channel,
+            "ok": False,
+            "message": f"PayPal 返回 HTTP {resp.status_code}（通常是 Client ID/Secret 与模式不匹配）。",
+        }
 
     async def _access_token(self, client: httpx.AsyncClient) -> str:
         self._require_credentials()

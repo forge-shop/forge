@@ -25,7 +25,6 @@ Why this module
 
 from __future__ import annotations
 
-import base64
 import json
 import logging
 import os
@@ -33,11 +32,11 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, cast
 
-import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from forge.api.errors import APIError, ErrorCode
+from forge.application.services.payment_spec import ChannelSpec, get_spec_registry
 from forge.infrastructure.persistence.models import ORMAppSetting, ORMSystemConfig
 from forge.infrastructure.services.crypto_service import decrypt_str, encrypt_str, mask_secret
 
@@ -57,133 +56,8 @@ SNAPSHOT_TTL_SECONDS = 5.0
 DEFAULT_ENABLED_CHANNELS: tuple[str, ...] = ("mock",)
 
 
-@dataclass(frozen=True)
-class CredentialField:
-    """一个可后台配置的渠道字段。"""
-
-    key: str
-    label: str
-    type: str = "text"  # text | secret | select
-    required: bool = False
-    placeholder: str = ""
-    options: tuple[dict[str, str], ...] = ()
-    help_text: str = ""
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "key": self.key,
-            "label": self.label,
-            "type": self.type,
-            "required": self.required,
-            "placeholder": self.placeholder,
-            "options": [dict(o) for o in self.options],
-            "help_text": self.help_text,
-        }
-
-
-@dataclass(frozen=True)
-class ChannelSpec:
-    """渠道元信息 + 可配置字段。"""
-
-    channel: str
-    name: str
-    description: str
-    fields: tuple[CredentialField, ...] = ()
-    # 判断「已配置」所必需的字段（DB 或 env 任一来源具备即可）
-    configured_when: tuple[str, ...] = ()
-    docs_url: str = ""
-
-    @property
-    def secret_keys(self) -> tuple[str, ...]:
-        return tuple(f.key for f in self.fields if f.type == "secret")
-
-    @property
-    def plain_keys(self) -> tuple[str, ...]:
-        return tuple(f.key for f in self.fields if f.type != "secret")
-
-
-STRIPE_SPEC = ChannelSpec(
-    channel="stripe",
-    name="Stripe",
-    description="信用卡 / Apple Pay / Google Pay（Stripe Checkout 托管跳转，PCI 范围留在 Stripe 侧）",
-    fields=(
-        CredentialField(
-            key="STRIPE_SECRET_KEY",
-            label="Secret Key",
-            type="secret",
-            required=True,
-            placeholder="sk_live_... / sk_test_...",
-            help_text="Stripe Dashboard → Developers → API keys。测试密钥以 sk_test_ 开头。",
-        ),
-        CredentialField(
-            key="STRIPE_WEBHOOK_SECRET",
-            label="Webhook Signing Secret",
-            type="secret",
-            placeholder="whsec_...",
-            help_text="Webhook 端点 /api/v1/orders/webhooks/stripe 的签名密钥；未配置时 webhook 会被拒绝，"
-            "但客户回跳时仍可通过 capture 兜底确认支付。",
-        ),
-        CredentialField(
-            key="STRIPE_API_BASE",
-            label="API Base URL",
-            type="text",
-            placeholder="https://api.stripe.com",
-            help_text="仅在使用代理/沙箱网关时需要修改，留空即官方地址。",
-        ),
-    ),
-    configured_when=("STRIPE_SECRET_KEY",),
-    docs_url="https://dashboard.stripe.com/apikeys",
-)
-
-PAYPAL_SPEC = ChannelSpec(
-    channel="paypal",
-    name="PayPal",
-    description="PayPal 钱包支付（Orders v2，跳转 approve 后 capture）",
-    fields=(
-        CredentialField(
-            key="PAYPAL_CLIENT_ID",
-            label="Client ID",
-            type="text",
-            required=True,
-            help_text="PayPal Developer Dashboard → REST apps。",
-        ),
-        CredentialField(
-            key="PAYPAL_CLIENT_SECRET",
-            label="Client Secret",
-            type="secret",
-            required=True,
-        ),
-        CredentialField(
-            key="PAYPAL_MODE",
-            label="运行模式",
-            type="select",
-            options=({"label": "sandbox（沙箱）", "value": "sandbox"}, {"label": "live（生产）", "value": "live"}),
-        ),
-        CredentialField(
-            key="PAYPAL_WEBHOOK_ID",
-            label="Webhook ID",
-            type="text",
-            help_text="Webhook 签名校验用；未配置时 webhook 会被拒绝，客户回跳 capture 仍可兜底。",
-        ),
-    ),
-    configured_when=("PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET"),
-    docs_url="https://developer.paypal.com/dashboard/applications",
-)
-
-MOCK_SPEC = ChannelSpec(
-    channel="mock",
-    name="Mock 测试支付",
-    description="本地/QA 专用无真实扣款渠道；生产站点应关闭，避免用户选到假支付。",
-)
-
-# 展示顺序即前端卡片顺序；未列出的已注册渠道追加到末尾
-CHANNEL_SPECS: dict[str, ChannelSpec] = {
-    "stripe": STRIPE_SPEC,
-    "paypal": PAYPAL_SPEC,
-    "mock": MOCK_SPEC,
-}
-
-CHANNEL_ORDER: tuple[str, ...] = ("stripe", "paypal", "mock")
+# 渠道字段规格（CredentialField / ChannelSpec）已下沉到各通道适配器，
+# 统一由 payment_spec.ChannelSpecRegistry 聚合；本模块只消费 registry。
 
 
 # --------------------------------------------------------------------------- #
@@ -309,11 +183,7 @@ async def save_enabled_channels(
         name = str(channel).strip().lower()
         if not name or name in seen:
             continue
-        if name not in CHANNEL_SPECS:
-            raise APIError(
-                ErrorCode.VALIDATION_ERROR,
-                message=f"Unknown payment channel: {name}",
-            )
+        get_spec_registry().require(name)
         seen.add(name)
         ordered.append(name)
     if not ordered:
@@ -342,8 +212,7 @@ async def set_channel_enabled(
 ) -> list[str]:
     """单独启停某个渠道，返回保存后的启用集合。"""
     name = channel.strip().lower()
-    if name not in CHANNEL_SPECS:
-        raise APIError(ErrorCode.VALIDATION_ERROR, message=f"Unknown payment channel: {name}")
+    get_spec_registry().require(name)
     current = await load_enabled_channels(db)
     if enabled and name not in current:
         current.append(name)
@@ -365,9 +234,7 @@ async def save_credentials(
 ) -> None:
     """保存渠道凭证：敏感字段加密入库，空值保留原值，``__CLEAR__`` 表示清除。"""
     name = channel.strip().lower()
-    spec = CHANNEL_SPECS.get(name)
-    if spec is None:
-        raise APIError(ErrorCode.VALIDATION_ERROR, message=f"Unknown payment channel: {name}")
+    spec = get_spec_registry().require(name)
     if not spec.fields:
         raise APIError(
             ErrorCode.VALIDATION_ERROR,
@@ -442,7 +309,7 @@ async def load_channel_states(db: AsyncSession) -> list[dict[str, Any]]:
 
     states: list[dict[str, Any]] = []
     for name in _all_channels():
-        spec = CHANNEL_SPECS.get(name) or ChannelSpec(channel=name, name=name, description="")
+        spec = get_spec_registry().get(name) or ChannelSpec(channel=name, name=name, description="")
         channel_plain = plain_map.get(name) or {}
         channel_secret = secret_map.get(name) or {}
         fields: list[dict[str, Any]] = []
@@ -473,16 +340,8 @@ async def load_channel_states(db: AsyncSession) -> list[dict[str, Any]]:
 
 
 def _all_channels() -> list[str]:
-    """已注册渠道 ∪ 已知渠道，按 CHANNEL_ORDER 排序。"""
-    try:
-        from forge.application.services.payment_gateway import get_payment_registry
-
-        registered = set(get_payment_registry().available())
-    except Exception:  # noqa: BLE001 - 循环依赖/初始化失败时退化为静态清单
-        registered = set(CHANNEL_SPECS)
-    names = [c for c in CHANNEL_ORDER if c in registered or c in CHANNEL_SPECS]
-    names += sorted(registered - set(names))
-    return names
+    """已注册通道，按各适配器 spec 声明的 order 排序。"""
+    return get_spec_registry().channels()
 
 
 def _is_configured(spec: ChannelSpec, plain: dict[str, Any], secret: dict[str, str]) -> bool:
@@ -507,63 +366,14 @@ def _is_configured(spec: ChannelSpec, plain: dict[str, Any], secret: dict[str, s
 
 
 async def test_channel(db: AsyncSession, channel: str) -> dict[str, Any]:
-    """用当前生效配置做一次只读连通性探测（不产生任何扣款）。"""
+    """用当前生效配置做一次只读连通性探测（不产生任何扣款）。
+
+    探测逻辑由各通道适配器实现（``PaymentChannel.probe``）：新增渠道只写适配器，
+    本模块不再维护 ``if stripe / if paypal`` 分支。
+    """
     name = channel.strip().lower()
     await refresh(db, force=True)
-    if name == "stripe":
-        return await _test_stripe()
-    if name == "paypal":
-        return await _test_paypal()
-    return {"channel": name, "ok": True, "message": "该渠道无需凭证，无需测试。"}
 
+    from forge.application.services.payment_gateway import get_payment_registry
 
-async def _test_stripe() -> dict[str, Any]:
-    secret = resolve("stripe", "STRIPE_SECRET_KEY")
-    if not secret:
-        return {"channel": "stripe", "ok": False, "message": "未配置 Secret Key。"}
-    base = (resolve("stripe", "STRIPE_API_BASE") or "https://api.stripe.com").rstrip("/")
-    try:
-        async with httpx.AsyncClient(timeout=20) as client:
-            resp = await client.get(f"{base}/v1/balance", headers={"Authorization": f"Bearer {secret}"})
-    except httpx.HTTPError as exc:
-        return {"channel": "stripe", "ok": False, "message": f"网络错误：{exc}"}
-    if resp.status_code == 200:
-        livemode = bool(resp.json().get("livemode"))
-        mode = "live" if livemode else "test"
-        return {"channel": "stripe", "ok": True, "message": f"连接成功，密钥模式：{mode}。"}
-    detail = ""
-    try:
-        detail = str((resp.json().get("error") or {}).get("message") or "")
-    except Exception:  # noqa: BLE001 - 错误体结构不保证
-        detail = (resp.text or "")[:200]
-    return {
-        "channel": "stripe",
-        "ok": False,
-        "message": f"Stripe 返回 HTTP {resp.status_code}。{detail}".strip(),
-    }
-
-
-async def _test_paypal() -> dict[str, Any]:
-    client_id = resolve("paypal", "PAYPAL_CLIENT_ID")
-    client_secret = resolve("paypal", "PAYPAL_CLIENT_SECRET")
-    if not client_id or not client_secret:
-        return {"channel": "paypal", "ok": False, "message": "未配置 Client ID / Client Secret。"}
-    mode = (resolve("paypal", "PAYPAL_MODE") or "sandbox").lower()
-    base = "https://api-m.sandbox.paypal.com" if mode == "sandbox" else "https://api-m.paypal.com"
-    auth = base64.b64encode(f"{client_id}:{client_secret}".encode()).decode()
-    try:
-        async with httpx.AsyncClient(timeout=20) as client:
-            resp = await client.post(
-                f"{base}/v1/oauth2/token",
-                headers={"Authorization": f"Basic {auth}", "Content-Type": "application/x-www-form-urlencoded"},
-                content="grant_type=client_credentials",
-            )
-    except httpx.HTTPError as exc:
-        return {"channel": "paypal", "ok": False, "message": f"网络错误：{exc}"}
-    if resp.status_code == 200:
-        return {"channel": "paypal", "ok": True, "message": f"连接成功，模式：{mode}。"}
-    return {
-        "channel": "paypal",
-        "ok": False,
-        "message": f"PayPal 返回 HTTP {resp.status_code}（通常是 Client ID/Secret 与模式不匹配）。",
-    }
+    return await get_payment_registry().get(name).probe()
