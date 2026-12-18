@@ -342,3 +342,11 @@ PROCURING → PROCURE_FAILED (采购失败)
 - Webhook 入口透传原始 body（`request.body()`），保证验签在字节级成立。
 - 验证：backend pytest 140 passed / ruff / mypy 通过；portal-web eslint 0 error、nuxt typecheck EXIT=0；重建 backend + portal-web 容器后，`/api/v1/orders/payment-channels` 经网关 200，`stripe configured=False`（凭证未填，按预期隐藏）。
 - 说明文档：`docs/payment-stripe-integration.md`。
+
+## 2026-12-18 前端依赖安全升级（修复 CI test-frontend 审计失败）
+
+- 背景：PR #114 `test-frontend` 失败于 `pnpm audit --prod --audit-level=high`，命中 `vite@7.3.7` 的 GHSA-p4f5-76q4-ffq7（dev server 网络暴露 RCE）。dev 依赖树未变而 advisory 库新增披露，任何 PR 当日都会失败，故独立 hotfix 处理。
+- 变更：`portal-web/pnpm-workspace.yaml` 的 `overrides` 中 `vite@^7` 由 `7.3.7` 提升至 `7.3.8`，并据此刷新 `portal-web/pnpm-lock.yaml`。dev 基线已含 `tar: 8.0.2`、`cross-spawn: 7.1.1`、`ws: 8.23.0` 等既有修复，本次不再重复调整。
+- 说明：pnpm v11 只读取 `pnpm-workspace.yaml` 的 `overrides`，写在 `package.json` 的 `pnpm.overrides` 会被忽略。
+- 验证：`pnpm audit --prod --audit-level=high` 退出码 0（剩余 2 high / 2 critical 均为 `auditConfig.ignoreGhsas` 已登记的上游未修复项）；`pnpm lint` 0 error；`pnpm test` 67 passed；`pnpm typecheck` 通过；`pnpm build` 以 Vite 7.3.8 完成 Nuxt 构建。
+- 分支：`hotfix/vite-7.3.8`，从 dev 基线拉出，待 CI 通过后合并。
