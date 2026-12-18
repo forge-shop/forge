@@ -875,7 +875,8 @@ const local: App.I18n.Schema = {
       test: '连通性测试',
       testFail: '测试请求失败',
       testDone: '测试完成',
-      docs: '查看接入文档'
+      docs: '查看接入文档',
+      lastChannelTip: '这是最后一个启用中的支付通道，需先启用其他通道后才能停用'
     },
     taxConfig: {
       title: '税费配置',
@@ -1200,6 +1201,7 @@ const local: App.I18n.Schema = {
     AI_UPSTREAM_UNREACHABLE: '无法连接 AI 上游服务，请检查接入地址与密钥',
     INVALID_ID: 'ID 格式无效',
     ORDER_NOT_FOUND: '订单不存在',
+    PAYMENT_CHANNEL_LAST_REQUIRED: '至少需要保留一个启用中的支付通道，请先启用其他通道再停用当前通道',
     UNKNOWN_ERROR: '操作失败，请稍后重试'
   }
 };

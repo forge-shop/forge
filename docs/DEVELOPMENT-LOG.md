@@ -371,3 +371,15 @@ PROCURING → PROCURE_FAILED (采购失败)
   - 仅启用 mock：接口 `display_methods=["mock"]`、`method_channels={"mock":["mock"]}`，商品页付款方式行显示 `Test payment (no charge)`，无 Card；
   - 临时启用 mock + paypal + stripe（stripe 无凭证）：接口返回三者，`method_channels` 只含 mock/paypal，Card 不出现，商品页显示 `Test payment (no charge), PayPal`；
   - 重建后默认配置（mock + paypal）下商品页显示 `Test payment (no charge), PayPal`，`Card` 仅在 Stripe 配置凭证后出现。
+
+## 2026-12-18 支付通道「至少保留一个启用中」体验修复
+
+- 后端：新增错误码 `PAYMENT_CHANNEL_LAST_REQUIRED`（`api/errors.py`，VALIDATION_ERROR / 400），`payment_config_service.save_enabled_channels()` 与 `set_channel_enabled()` 的空集合校验由泛化的 `VALIDATION_ERROR` 改为该码，前端不必再落到通用「操作失败」。
+- Admin：`payment-config/index.vue` 新增 `isLastEnabled()`，最后一个启用通道的开关直接禁用并挂 tooltip 说明；`onToggle` 失败不再额外弹通用失败提示，交由请求层按 `data.code` 本地化（仍保留失败后 `reloadOne` 回滚）。
+- i18n：`zh-cn` / `en-us` 新增 `errors.PAYMENT_CHANNEL_LAST_REQUIRED`、`page.paymentConfig.lastChannelTip`；`src/typings/app.d.ts` 的 errors 类型同步补键（缺失会导致 vue-tsc TS2353）。
+- 质量门槛：`ruff check` / `ruff format --check` 通过；admin `eslint` 0 error、`pnpm typecheck` 退出码 0；容器内无 mypy（镜像未装 dev extras），由 PR CI 的 `uv run mypy .` 兜底。
+- 运行态验证（backend bind mount 重启，admin `--no-cache` 重建后 `check-admin.ps1` 7 个资源全部通过）：
+  - 容器内直调服务：`save_enabled_channels([])` 与关闭最后一个通道均返回 `PAYMENT_CHANNEL_LAST_REQUIRED / 400`；
+  - 多通道时关闭单个通道正常返回剩余集合；
+  - 验证后已恢复原启用集合 `['stripe','paypal','mock']`；
+  - admin 构建产物 `payment-config-*.js` 已包含新提示文案与禁用逻辑。

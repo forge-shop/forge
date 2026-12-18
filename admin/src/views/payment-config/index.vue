@@ -89,9 +89,14 @@ async function onToggle(item: PaymentChannelState, value: boolean) {
     window.$message?.success(t('page.paymentConfig.saved'));
     item.enabled = data.enabled;
   } else {
-    window.$message?.error(t('page.paymentConfig.saveFail'));
+    // 失败提示由请求层按 data.code 统一本地化弹出（如 PAYMENT_CHANNEL_LAST_REQUIRED），此处只回滚开关状态
     await reloadOne(item.channel);
   }
+}
+
+/** 仅剩一个启用通道时，禁止直接关闭该通道：先启用其他通道再停用 */
+function isLastEnabled(item: PaymentChannelState) {
+  return item.enabled && enabledCount.value <= 1;
 }
 
 function fieldModel(channel: string, key: string) {
@@ -198,11 +203,19 @@ onMounted(load);
           <template #header-extra>
             <div class="flex items-center gap-2">
               <span class="text-xs text-[var(--n-text-color-3)]">{{ item.channel }}</span>
-              <NSwitch
-                size="small"
-                :value="item.enabled"
-                @update:value="(value: boolean) => onToggle(item, value)"
-              />
+              <NTooltip trigger="hover" :disabled="!isLastEnabled(item)">
+                <template #trigger>
+                  <span class="inline-flex">
+                    <NSwitch
+                      size="small"
+                      :value="item.enabled"
+                      :disabled="isLastEnabled(item)"
+                      @update:value="(value: boolean) => onToggle(item, value)"
+                    />
+                  </span>
+                </template>
+                {{ t('page.paymentConfig.lastChannelTip') }}
+              </NTooltip>
             </div>
           </template>
 
