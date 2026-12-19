@@ -343,6 +343,49 @@ PROCURING → PROCURE_FAILED (采购失败)
 - 验证：backend pytest 140 passed / ruff / mypy 通过；portal-web eslint 0 error、nuxt typecheck EXIT=0；重建 backend + portal-web 容器后，`/api/v1/orders/payment-channels` 经网关 200，`stripe configured=False`（凭证未填，按预期隐藏）。
 - 说明文档：`docs/payment-stripe-integration.md`。
 
+---
+
+## 2026-12-17 C 端付款方式标签随支付通道联动（修复硬编码）
+
+- 后端 `/api/v1/orders/payment-channels` 新增 `display_methods`：`ChannelCapabilities` 增加该字段（mock → `card`，PayPal → `paypal`，Stripe → `card` / `apple_pay` / `google_pay`），前端不再维护「渠道 → 标签」映射表。
+- portal-web 新增 `app/composables/usePaymentMethods.ts`：`useAsyncData('payment-channels')` SSR 首屏拉取通道，过滤 `available=false`，聚合并去重 `display_methods`；`card` 走 i18n `products.paymentCard`（五语键已存在），PayPal / Apple Pay / Google Pay 用品牌常量；接口异常降级为空数组，隐藏付款方式行且不阻断主流程。
+- 商品详情页 `app/pages/products/[slug].vue`：付款方式行改用 `methodLabels` 输出，`shoppingInfo.paymentMethods.enabled=false` 时整行隐藏。
+- 结账页 `app/pages/checkout.vue` 与订单详情页 `app/pages/orders/[id].vue` 的支付选项统一取接口 `channelNames`，本地静态渠道列表退役。
+- Admin：`paymentMethods.methods` 退役（字段保留兼容历史配置，默认空数组），仅保留 `enabled` 显示开关；`PropertyPanel.vue` 删除手工勾选 checkbox，改为「标签随支付通道联动」说明；`store/modules/diy` 类型与默认值同步。
+- 默认站点配置 `infrastructure/site_defaults.py`：`paymentMethods.enabled=true`、`methods=[]`。
+- 质量门槛：`ruff check` / `ruff format --check` 通过；后端改动 6 文件 mypy(strict) 通过（本地按项目配置执行时 SQLAlchemy 2.x 已移除 `sqlalchemy.ext.mypy.plugin`，改用等价临时配置仅去插件）；portal-web eslint 0 error（7 个既有 void element 风格 warning）；admin `vue-tsc` 无业务源码类型错误（仅依赖声明噪声）。
+- 运行态验证（backend / portal-web / admin 三容器重建，统一走 `127.0.0.1:8080` 网关）：默认启用 mock+paypal 时接口返回 `display_methods`，商品页显示 `Card, PayPal`；临时把 `app_settings.payment` 改为仅 mock，接口与商品页同步收敛为 `Card`，恢复原配置后回到 `Card, PayPal`，证明标签确实随通道联动；admin 打包产物含新提示文案、旧勾选逻辑已移除。
+
+---
+
+## 2026-12-18 支付通道与付款方式彻底解耦（修正 mock 冒充信用卡）
+
+- 维度拆分：`channel`（真正收单的实现）与 `payment_method`（顾客看到的付款方式）分离。`MockPaymentChannel.capabilities.display_methods` 由 `("card",)` 改为 `("mock",)`，卡支付只由真正支持卡的 Stripe 声明，mock 不再伪装成信用卡。
+- 后端 `/api/v1/orders/payment-channels` 新增 `method_channels`（付款方式 → 支持它的可用通道列表，顺序即渠道优先级）：前端据此决定每次提交落到哪个通道，不再靠渠道名硬编码推断；`available=false` 的通道不参与映射，其声明的方式随之隐藏。
+- `VALID_PAYMENT_METHODS` 纳入 `mock`（`card`/`paypal`/`stripe`/`mock`），`POST /orders` 与 `POST /orders/{no}/pay` 统一校验；`PaymentSessionCreate` 新增可选 `method` 字段，作为付款方式元数据写入会话（通道由 `channel` 决定），前端创建会话时补传。
+- `capture_payment` 付款方式原样落库（含 mock），仅未知历史值退回 mock；`_channel_for_order` 对无 channel 元数据的旧单按 `paypal`/`stripe` 自身渠道解析，其余（card/mock/未知）走 mock。
+- 前端 `usePaymentMethods` 重写为返回 `PaymentMethodOption { method, channel, flow, label }`：元数据聚合来自 `display_methods`，所属通道取 `method_channels` 首选，`mock` 走 i18n `products.paymentMock`；`checkout.vue`、`orders/[id].vue` 删除硬编码 `payOptions` 与 `['mock']` 兜底，改为按付款方式渲染，redirect/popup 方式按其背后通道拉起收银台，仅 `card` 校验卡号与 Luhn；接口异常时展示「暂无可用支付方式」而不是静默假支付。
+- i18n 五语（en/zh/de/fr/ar）补齐 `products.paymentMock`（Test payment (no charge) / 测试支付（不扣款））、`checkout.redirectNote`、`checkout.paymentUnavailable`。
+- 质量门槛：`ruff check` / `ruff format --check` 通过；`orders.py` + `payment_gateway.py` mypy(strict) 通过（容器内按 lock 的 SQLAlchemy 2.0.52 执行）；portal-web `eslint` 0 error（155 既有 warning）、`nuxt typecheck` 退出码 0。
+- 运行态验证（backend / portal-web / admin 全量重建，全部经 `127.0.0.1:8080` 网关）：
+  - 仅启用 mock：接口 `display_methods=["mock"]`、`method_channels={"mock":["mock"]}`，商品页付款方式行显示 `Test payment (no charge)`，无 Card；
+  - 临时启用 mock + paypal + stripe（stripe 无凭证）：接口返回三者，`method_channels` 只含 mock/paypal，Card 不出现，商品页显示 `Test payment (no charge), PayPal`；
+  - 重建后默认配置（mock + paypal）下商品页显示 `Test payment (no charge), PayPal`，`Card` 仅在 Stripe 配置凭证后出现。
+
+## 2026-12-18 支付通道「至少保留一个启用中」体验修复
+
+- 后端：新增错误码 `PAYMENT_CHANNEL_LAST_REQUIRED`（`api/errors.py`，VALIDATION_ERROR / 400），`payment_config_service.save_enabled_channels()` 与 `set_channel_enabled()` 的空集合校验由泛化的 `VALIDATION_ERROR` 改为该码，前端不必再落到通用「操作失败」。
+- Admin：`payment-config/index.vue` 新增 `isLastEnabled()`，最后一个启用通道的开关直接禁用并挂 tooltip 说明；`onToggle` 失败不再额外弹通用失败提示，交由请求层按 `data.code` 本地化（仍保留失败后 `reloadOne` 回滚）。
+- i18n：`zh-cn` / `en-us` 新增 `errors.PAYMENT_CHANNEL_LAST_REQUIRED`、`page.paymentConfig.lastChannelTip`；`src/typings/app.d.ts` 的 errors 类型同步补键（缺失会导致 vue-tsc TS2353）。
+- 质量门槛：`ruff check` / `ruff format --check` 通过；admin `eslint` 0 error、`pnpm typecheck` 退出码 0；容器内无 mypy（镜像未装 dev extras），由 PR CI 的 `uv run mypy .` 兜底。
+- 运行态验证（backend bind mount 重启，admin `--no-cache` 重建后 `check-admin.ps1` 7 个资源全部通过）：
+  - 容器内直调服务：`save_enabled_channels([])` 与关闭最后一个通道均返回 `PAYMENT_CHANNEL_LAST_REQUIRED / 400`；
+  - 多通道时关闭单个通道正常返回剩余集合；
+  - 验证后已恢复原启用集合 `['stripe','paypal','mock']`；
+  - admin 构建产物 `payment-config-*.js` 已包含新提示文案与禁用逻辑。
+
+---
+
 ## 2026-12-18 前端依赖安全升级（修复 CI test-frontend 审计失败）
 
 - 背景：PR #114 `test-frontend` 失败于 `pnpm audit --prod --audit-level=high`，命中 `vite@7.3.7` 的 GHSA-p4f5-76q4-ffq7（dev server 网络暴露 RCE）。dev 依赖树未变而 advisory 库新增披露，任何 PR 当日都会失败，故独立 hotfix 处理。

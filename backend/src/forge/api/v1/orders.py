@@ -52,7 +52,9 @@ VALID_ORDER_STATUSES = {
     "cancelled",
     "refunded",
 }
-VALID_PAYMENT_METHODS = {"card", "paypal", "stripe"}
+# mock 作为独立付款方式参与联动（生产也用 mock 验证支付链路），
+# 不再借用 card 名号，避免与真实卡支付混淆
+VALID_PAYMENT_METHODS = {"card", "paypal", "stripe", "mock"}
 
 
 # ---------------------------------------------------------------------------
@@ -109,6 +111,9 @@ class PaymentSessionCreate(BaseModel):
     channel: str = Field(default="mock", min_length=1, max_length=50)
     return_url: str | None = Field(default=None, max_length=1000)
     cancel_url: str | None = Field(default=None, max_length=1000)
+    # 顾客实际选择的付款方式（card / paypal / mock ...），仅用于落库与对账元数据；
+    # 收单通道由 channel 决定，两者解耦，一个通道可以承载多种付款方式
+    method: str | None = Field(default=None, max_length=50)
 
 
 class PaymentCapturePayload(BaseModel):
@@ -257,22 +262,32 @@ async def list_payment_channels(
     """
     registry = get_payment_registry()
     channels: list[dict[str, Any]] = []
+    # 付款方式 -> 支持它的可用通道（顺序即后端渠道优先级），前端据此决定
+    # 该方式真正提交到哪个通道，不再靠渠道名硬编码推断
+    method_channels: dict[str, list[str]] = {}
     for name in await _enabled_channels(db):
         if not registry.is_registered(name):
             continue
         payment_channel = registry.get(name)
         caps = payment_channel.capabilities
+        methods = list(caps.display_methods)
+        # 凭证未配置的渠道不暴露给前端，避免用户选到必然失败的支付方式
+        available = bool(getattr(payment_channel, "configured", True))
         channels.append(
             {
                 "channel": name,
                 "flow": caps.flow,
                 "supports_refund": caps.supports_refund,
                 "supported_currencies": list(caps.supported_currencies),
-                # 凭证未配置的渠道不暴露给前端，避免用户选到必然失败的支付方式
-                "available": bool(getattr(payment_channel, "configured", True)),
+                # 前台「付款方式」展示标签：由渠道能力声明，前端不再自行硬编码渠道→标签映射
+                "display_methods": methods,
+                "available": available,
             }
         )
-    return {"channels": channels}
+        if available:
+            for method in methods:
+                method_channels.setdefault(method, []).append(name)
+    return {"channels": channels, "method_channels": method_channels}
 
 
 @router.post("")
@@ -283,6 +298,12 @@ async def create_order(
 ) -> dict[str, Any]:
     """创建订单：服务端计价快照 + 扣减库存；状态 pending(unpaid)，随后经 pay 接口支付。"""
     owner_id = await _current_owner_id(user_claims, db)
+    # 付款方式必须是可用方式之一，避免落下必然无法支付的订单
+    if payload.payment_method and payload.payment_method.lower() not in VALID_PAYMENT_METHODS:
+        raise APIError(
+            ErrorCode.PAYMENT_METHOD_UNSUPPORTED,
+            message=f"Payment method '{payload.payment_method}' is not supported.",
+        )
     lines: list[dict[str, object]] = [{"product_id": it.product_id, "quantity": it.quantity} for it in payload.items]
     free_shipping_threshold = await get_free_shipping_threshold(db)
     order = await SQLAlchemyCustomerOrderRepository.create_order(
@@ -353,7 +374,10 @@ def _channel_for_order(order: ORMOrder) -> str:
     if channel:
         return str(channel)
     method = str(order.payment_method or "mock").lower()
-    return "paypal" if method == "paypal" else "mock"
+    # 旧单没有 channel 元数据：paypal / stripe 按自身渠道解析，其余（card / mock / 未知）走 mock
+    if method in {"paypal", "stripe"}:
+        return method
+    return "mock"
 
 
 @router.post("/{order_number}/pay")
@@ -432,6 +456,7 @@ async def create_payment_session(
         cast(str, order.currency or "USD"),
         return_url=payload.return_url,
         cancel_url=payload.cancel_url,
+        method=payload.method,
     )
     locked = await _lock_order_by_number(db, order_number)
     if locked.user_id != owner_id:
@@ -490,9 +515,10 @@ async def capture_payment(
         await db.commit()
         await db.refresh(locked, attribute_names=["items"])
         return _order_to_dict(locked)
-    business_method = str(locked.payment_method or "card").lower()
-    if business_method not in {"card", "paypal"}:
-        business_method = "card"
+    business_method = str(locked.payment_method or "mock").lower()
+    # 付款方式原样落库（含 mock 作为独立测试支付方式），仅未知历史值退回 mock
+    if business_method not in VALID_PAYMENT_METHODS:
+        business_method = "mock"
     paid = await SQLAlchemyCustomerOrderRepository.mark_paid(
         db,
         locked,

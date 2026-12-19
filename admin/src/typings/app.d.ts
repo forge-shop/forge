@@ -652,6 +652,7 @@ declare namespace App {
         CUSTOMER_CANNOT_DELETE: string;
         INVALID_ID: string;
         ORDER_NOT_FOUND: string;
+        PAYMENT_CHANNEL_LAST_REQUIRED: string;
         AI_PROVIDER_NOT_FOUND: string;
         AI_PROVIDER_INVALID: string;
         AI_PROVIDER_LIMIT_REACHED: string;

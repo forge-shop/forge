@@ -53,6 +53,10 @@ class ChannelCapabilities:
     supports_refund: bool = False
     supports_subscription: bool = False
     supported_currencies: tuple[str, ...] = ("USD", "EUR", "GBP")
+    # 前台「付款方式」展示标签（card / paypal / apple_pay / google_pay）：
+    # 渠道启用且凭证可用时，C 端商品页与结账页据 /orders/payment-channels 联动渲染，
+    # 店铺设置不再手工勾选付款方式，避免与支付通道配置脱钩。
+    display_methods: tuple[str, ...] = ("card",)
 
 
 @dataclass
@@ -122,7 +126,7 @@ class PaymentIntent:
     amount: int  # minor units (cents)
     currency: str
     status: str  # requires_payment_method | succeeded | requires_capture
-    method: str  # card | paypal
+    method: str  # card | paypal | mock
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 
@@ -214,6 +218,8 @@ class PaymentChannel(ABC):
 # Mock channel (test-cards: 4242... success, 4000 0000 0000 0002 decline)
 # ---------------------------------------------------------------------------
 
+# mock 是独立付款方式（前台标签为「测试支付」），不再伪装成信用卡；
+# 同时保留 card / paypal 以兼容历史订单与卡拒付等测试场景
 MOCK_SPEC = ChannelSpec(
     channel="mock",
     name="Mock 测试支付",
@@ -221,7 +227,7 @@ MOCK_SPEC = ChannelSpec(
     order=90,
 )
 
-_SUPPORTED_METHODS = {"card", "paypal"}
+_SUPPORTED_METHODS = {"card", "paypal", "mock"}
 _SUCCESS_CARDS = {"4242424242424242"}
 _DECLINE_CARDS = {"4000000000000002"}
 
@@ -236,7 +242,9 @@ class MockPaymentChannel(PaymentChannel):
     """
 
     channel = "mock"
-    capabilities = ChannelCapabilities(flow="mock", supports_refund=True)
+    # display_methods 是该渠道向顾客展示的付款方式：mock 展示自身（测试支付），
+    # 卡支付由真正支持卡的渠道（stripe）声明，避免维度混淆
+    capabilities = ChannelCapabilities(flow="mock", supports_refund=True, display_methods=("mock",))
     spec = MOCK_SPEC
 
     def __init__(self) -> None:

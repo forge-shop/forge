@@ -1255,5 +1255,51 @@ admin / portal 重建后，旧标签页持有的是**指向旧容器的失效连
 
 ---
 
-*最后更新：2026-11-12*
+## 25. Git 执行通道与写操作落地校验（强制）
+
+> **背景**：2026-12-19 排查发现，在 agent 会话内嵌 shell 通道执行 git 写操作时，命令返回 `rc=0`、输出正常，但 `.git/refs` 下的引用**没有真正落地**（读回仍是旧值或文件不存在）；改用 WMI 独立进程（`Invoke-CimMethod -ClassName Win32_Process`）执行同一条命令则真实生效。已排除：仓库损坏（`git fsck --full` 0 error）、文件系统、Defender、Git 版本（Git for Windows 2.55.0.windows.3 与便携版 2.56.1.windows.2 均复现）、`core.fscache` / `core.preloadIndex` / `core.fsmonitor` / `core.ignorecase` / `core.longpaths` / `core.symlinks` / `maintenance.auto` / `gc.auto` / `core.hooksPath` 等配置项。结论：这是**执行通道差异**，不是仓库问题。
+
+### 25.1 通道铁律
+
+1. **写操作走独立进程**：`add` / `commit` / `merge` / `rebase` / `cherry-pick` / `revert` / `reset` / `checkout` / `switch` / `branch -d` / `stash` / `tag` / `update-ref` / `fetch` 后的引用更新 / `push` 等一切会改 `.git` 状态的命令，必须通过独立进程树执行（WMI `Win32_Process.Create` 拉起 `cmd.exe /c <bat>`，或 `Start-Process` / 计划任务），**不得**依赖 agent 会话内嵌 shell 直接调用 git。
+2. **统一使用本机 Git**：固定 `D:\Program Files\Git\cmd\git.exe`（Git for Windows）。**禁止**使用 VS Code 内置 Git 面板 / SCM 做提交、合并、推送。
+3. **路径含空格必须落 bat**：`D:\Program Files\...` 直接拼进 `cmd.exe /c` 会被空格截断（报 `'""d:\Program' 不是内部或外部命令`）。做法：把 `cd /d <repo>` + `"<git.exe>" <args> > <log> 2>&1` + `echo GIT_EXIT=%ERRORLEVEL%` 写进 `temp\_gitcmd.bat`，再由独立进程执行该 bat。
+4. **每次写后必须校验落地**（不得跳过）：`git rev-parse <ref>`、`Test-Path .git\refs\heads\<branch>`、`git status --porcelain`。校验结果与预期不一致时按"未执行"处理，禁止宣布成功。
+5. **只读查询可在会话 shell 执行**：`status` / `log` / `diff` / `show` / `rev-parse` / `ls-tree` / `fsck --no-progress` / `branch --show-current` 不改变引用，可直接跑；但合并、推送的结论判定必须以独立进程复核结果为准。
+6. **远端操作先取代理**：`fetch` / `push` / `gh` 前按 §1.6 用 `scripts/get-proxy-port.ps1` 动态取端口并确认 listener OK，禁止写死端口。
+7. **禁止绕过**：不得用 Base64 / 编码脚本规避上述通道要求；批处理与日志统一放 `temp/`（§12）。
+
+### 25.2 标准模板
+
+```bat
+@echo off
+cd /d D:\codeRepo\forge
+"D:\Program Files\Git\cmd\git.exe" <subcommand> <args> > temp\git_last.txt 2>&1
+echo GIT_EXIT=%ERRORLEVEL%>> temp\git_last.txt
+```
+
+```powershell
+Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
+    CommandLine = 'cmd.exe /c D:\codeRepo\forge\temp\_gitcmd.bat'
+}
+# 等 ProcessId 退出后读 temp\git_last.txt，再用 git rev-parse 校验引用
+```
+
+会话内可复用封装：`temp\rungit.ps1 -GitArgs "<subcommand>" -Log <日志路径>`（临时件，不提交）。
+
+### 25.3 禁止事项
+
+- **禁止**在 agent 会话 shell 内直接 `git commit` / `merge` / `push` 后宣布"已合入"
+- **禁止**用 VS Code Git 手动补做提交 / 合并来"绕过"通道问题
+- **禁止**把 `rc=0` 当作成功凭证——必须读回引用校验
+- **禁止**在未确认 `.git` 下 `*.lock` 数量为 0 时重试写操作（先 `Get-ChildItem .git -Recurse -Filter *.lock`）
+- **禁止**让合并流程跑在会话 shell 里：`scripts/merge-dev.ps1`、`scripts/code-review-gate.ps1` 同样必须由独立进程拉起
+
+### 25.4 反例（2026-12-19）
+
+`git update-ref refs/heads/_verify/a/b <sha>` 在会话 shell 返回 `rc=0` 且无任何报错，但 `Test-Path .git\refs\heads\_verify\a\b` 为 False；同一条命令经 WMI 独立进程执行后该引用真实存在。当时误判方向指向"仓库损坏 / Git bug"，实际根因是执行通道。
+
+---
+
+*最后更新：2026-12-19*
 

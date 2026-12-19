@@ -883,7 +883,8 @@ const local: App.I18n.Schema = {
       test: 'Test connection',
       testFail: 'Test request failed',
       testDone: 'Test finished',
-      docs: 'Integration docs'
+      docs: 'Integration docs',
+      lastChannelTip: 'This is the last enabled channel. Enable another channel before disabling it.'
     },
     taxConfig: {
       title: 'Tax Config',
@@ -1210,6 +1211,8 @@ const local: App.I18n.Schema = {
     AI_UPSTREAM_UNREACHABLE: 'AI upstream is unreachable; check base URL and API key',
     INVALID_ID: 'Invalid id format',
     ORDER_NOT_FOUND: 'Order not found',
+    PAYMENT_CHANNEL_LAST_REQUIRED:
+      'At least one payment channel must stay enabled. Enable another channel before disabling this one.',
     UNKNOWN_ERROR: 'Operation failed, please try again'
   }
 };

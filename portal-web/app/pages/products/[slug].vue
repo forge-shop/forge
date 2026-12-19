@@ -518,6 +518,9 @@ const returnsText = computed(() => {
 // 购物信息：按店铺设置 store.shopping_info 各 enabled 开关控制展示
 const shoppingInfo = computed(() => product.value?.shopping_info)
 
+// 付款方式标签随支付通道联动（/orders/payment-channels），店铺设置只控制是否展示
+const { methodLabels } = await usePaymentMethods()
+
 const shippingLine = computed(() => {
   const fs = trustBadges.value?.free_shipping
   if (!fs?.enabled) return ''
@@ -562,15 +565,9 @@ const importFeeLine = computed(() => {
 })
 
 const paymentLine = computed(() => {
-  const p = shoppingInfo.value?.payment_methods
-  if (!p?.enabled || !p.methods?.length) return ''
-  const labels: Record<string, string> = {
-    card: t('products.paymentCard'),
-    paypal: 'PayPal',
-    apple_pay: 'Apple Pay',
-    google_pay: 'Google Pay',
-  }
-  return p.methods.map((m) => labels[m] || m).join(', ')
+  // 店铺设置只管「是否展示」；具体标签由支付通道联动决定，不读手选清单
+  if (!shoppingInfo.value?.payment_methods?.enabled) return ''
+  return methodLabels.value.join(', ')
 })
 
 const showShoppingInfo = computed(

@@ -108,6 +108,7 @@ class ErrorCode(StrEnum):
     PAYMENT_METHOD_UNSUPPORTED = "PAYMENT_METHOD_UNSUPPORTED"
     PAYMENT_DECLINED = "PAYMENT_DECLINED"
     PAYMENT_GATEWAY_ERROR = "PAYMENT_GATEWAY_ERROR"
+    PAYMENT_CHANNEL_LAST_REQUIRED = "PAYMENT_CHANNEL_LAST_REQUIRED"
     REVIEW_NOT_ELIGIBLE = "REVIEW_NOT_ELIGIBLE"
     REVIEW_ALREADY_EXISTS = "REVIEW_ALREADY_EXISTS"
     REVIEW_NOT_FOUND = "REVIEW_NOT_FOUND"
@@ -220,6 +221,9 @@ _REGISTRY: dict[ErrorCode, ErrorSpec] = {
     ),
     ErrorCode.PAYMENT_DECLINED: ErrorSpec(ErrorType.CONFLICT_ERROR, 402, "Payment was declined by the gateway."),
     ErrorCode.PAYMENT_GATEWAY_ERROR: ErrorSpec(ErrorType.SERVER_ERROR, 502, "Payment gateway temporarily unavailable."),
+    ErrorCode.PAYMENT_CHANNEL_LAST_REQUIRED: ErrorSpec(
+        ErrorType.VALIDATION_ERROR, 400, "At least one payment channel must stay enabled."
+    ),
     ErrorCode.REVIEW_NOT_ELIGIBLE: ErrorSpec(
         ErrorType.CONFLICT_ERROR, 409, "Order must be completed before writing a review."
     ),

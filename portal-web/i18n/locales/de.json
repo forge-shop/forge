@@ -230,6 +230,7 @@
     "importFeeIncluded": "Einfuhrgebühren enthalten",
     "paymentMethods": "Zahlungsmethoden",
     "paymentCard": "Karte",
+    "paymentMock": "Testzahlung (keine Abbuchung)",
     "videoNotSupported": "Ihr Browser unterstützt keine Video-Wiedergabe.",
     "readMore": "Mehr anzeigen",
     "showLess": "Weniger anzeigen"
@@ -283,6 +284,8 @@
     "paypal": "PayPal",
     "stripe": "Karte / Apple Pay / Google Pay (Stripe)",
     "stripeRedirect": "Sie werden zur sicheren Stripe-Kasse weitergeleitet.",
+    "redirectNote": "Sie werden zur Zahlungsseite des Anbieters weitergeleitet.",
+    "paymentUnavailable": "Derzeit ist keine Zahlungsmethode verfügbar. Bitte kontaktieren Sie den Support.",
     "cardNumber": "Kartennummer",
     "expiryDate": "Ablaufdatum",
     "cvc": "CVC",

@@ -85,6 +85,7 @@ class PayPalChannel(PaymentChannel):
         flow="popup",
         supports_refund=True,
         supported_currencies=("USD", "EUR", "GBP", "AUD", "CAD", "JPY", "CNY"),
+        display_methods=("paypal",),
     )
     spec = PAYPAL_SPEC
 

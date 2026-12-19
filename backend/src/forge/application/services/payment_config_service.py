@@ -188,7 +188,7 @@ async def save_enabled_channels(
         ordered.append(name)
     if not ordered:
         raise APIError(
-            ErrorCode.VALIDATION_ERROR,
+            ErrorCode.PAYMENT_CHANNEL_LAST_REQUIRED,
             message="At least one payment channel must stay enabled.",
         )
     setting = await _payment_setting(db)
@@ -220,7 +220,7 @@ async def set_channel_enabled(
         current = [c for c in current if c != name]
     if not current:
         raise APIError(
-            ErrorCode.VALIDATION_ERROR,
+            ErrorCode.PAYMENT_CHANNEL_LAST_REQUIRED,
             message="At least one payment channel must stay enabled.",
         )
     return await save_enabled_channels(db, current, updated_by=updated_by)
