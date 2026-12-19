@@ -159,13 +159,25 @@ if (-not $token) {
 }
 
 $headers = @{ Authorization = "Bearer $token"; 'User-Agent' = 'forge-merge-dev' }
+
+# Repo slug must be derived from origin, not hardcoded: the Actions API 404s silently
+# against a stale owner/repo pair and the loop then just times out (2026-12-19).
+$remoteUrl = git remote get-url origin
+$slugMatch = [regex]::Match("$remoteUrl", 'github\.com[:/]+([^/]+)/(.+?)(?:\.git)?$')
+if (-not $slugMatch.Success) {
+    Write-Host "[merge-dev] Cannot derive repo slug from origin ($remoteUrl); CI check skipped. Verify run status in Actions UI." -ForegroundColor Yellow
+    exit 0
+}
+$repoSlug = "$($slugMatch.Groups[1].Value)/$($slugMatch.Groups[2].Value)"
+Write-Host "[merge-dev] Repo slug: $repoSlug"
+
 Write-Host "[merge-dev] Polling GitHub Actions (timeout ${CiTimeoutSec}s)..."
 $deadline = (Get-Date).AddSeconds($CiTimeoutSec)
 $lastStatus = $null
 while ((Get-Date) -lt $deadline) {
     Start-Sleep -Seconds 15
     try {
-        $runs = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/veryspicy/forge/actions/runs?event=push&branch=dev&per_page=5"
+        $runs = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/$repoSlug/actions/runs?event=push&branch=dev&per_page=5"
         $run = $runs.workflow_runs | Where-Object { $_.head_sha -eq $mergeSha } | Select-Object -First 1
         if ($run) {
             $lastStatus = $run.status
