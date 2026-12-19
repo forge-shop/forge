@@ -2,6 +2,8 @@
 
 > 创建：2026-07-21 | 分支：`feature/rbac-implementation`
 > 技术路线：Casbin RBAC + decorator 守卫 + 前端 v-permission 指令
+>
+> **2026-12-19 状态核实**：Phase 0–4 与代码一致（`require_permission` 在 `backend/src/forge/api/admin/v1/` 共 191 处；`admin/src/utils/permission.ts` 已导出 `v-permission` 指令）。**Phase 5 未开始**：`backend/tests` 仅 `unit/api/test_admin_roles.py`，无 RBAC 端到端权限矩阵测试。本文档 Phase 0–4 部分为历史记录，Phase 5 仍为有效待办。
 
 ---
 

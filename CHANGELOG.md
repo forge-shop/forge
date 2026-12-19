@@ -13,9 +13,15 @@
 - `GET /api/v1/auth/me` 返回 `role`，前端不再将角色硬编码为空串
 - C 端 Cookie 增加 `secure` 标记（生产 HTTPS 环境生效）
 
+**密钥守卫与网关限流（TM-01 / TM-07，提交 `810ea86`）**
+- `SECRET_KEY` 生产启动守卫：`backend/src/forge/main/config.py` 新增 `app_env` / `is_production` / `verify_secret_key()`，生产环境遇空值、仓库默认值或长度 < 32 直接抛 `RuntimeError` 并提示 `openssl rand -hex 32`；`application.py` 的 `lifespan()` startup 首行调用，非生产仅告警
+- 网关层限流：`gateway/nginx.conf` 新增 `forge_auth`（6r/m）、`forge_api`（30r/s）两档 `limit_req` 与 `forge_conn` 单 IP 并发限制；登录、注册、后台登录使用精确 location 收紧；拒绝统一 429 + 与后端 `RATE_LIMITED` 同构 JSON + `Retry-After: 60`
+- 新增单测 `backend/tests/unit/main/test_secret_key_guard.py`（16 例：强密钥放行、默认/空/短密钥拒绝、`APP_ENV` 别名、非生产仅告警）
+
 ### 变更
 
 **GitOps 发布基线**
+- 部署环境变量键名修正：`docker/docker-compose.yml`、`k8s/templates/secrets.yaml` 由 `JWT_SECRET_KEY` 改为后端实际读取的 `SECRET_KEY`（原键名不会被子进程读取，等同未注入）；`k8s/templates/configmap.yaml`、`k8s/values.yaml` 新增 `APP_ENV`，集群默认 `production`，未注入强密钥时启动失败
 - chart 版本升至 `0.1.1`，默认镜像仓库切换为 `registry.mayflai.dpdns.org/forge`，并在 values 中标注镜像 tag 不可变约束（`sha-<7>` 或 `vX.Y.Z`）
 - 修复 `k8s/templates/ingress/ingress.yaml` 中 `hosts[0]` 非法索引导致的渲染失败
 - 修复 admin 与 portal-web deployment 模板中 `toYaml(index)` 缺括号导致的渲染失败
@@ -24,6 +30,11 @@
 **认证与前端**
 - portal-web 移除 `/admin` 占位守卫分支（管理端为独立应用，portal-web 不承载该路径）
 - `docs/AUTH-SECURITY-TODO.md` 按真实代码复核重写：标记已完成项，剩余缺口收敛为 SECRET_KEY 部署核查、Token 刷新、Cookie httpOnly（BFF 评估）、网关层限流
+
+**文档体系（docs/TODO-MASTER.md 建立）**
+- 新增 `docs/TODO-MASTER.md` 作为唯一真相待办总表，登记 13 项真实待办（TM-01…TM-13）、2 项外部阻塞（BL-01/02）、2 项待决策（D3/D4），并单列"已核实完成"清单防止重复认领
+- 按代码级核实结论更新 14 份历史文档状态：`PLAN-DUAL-FULFILLMENT.md`、`PLAN-CUSTOMER-MGMT.md`、`IMAGE-PROTECTION-PLAN.md`、`architecture-reverse-proxy-gateway.md`、`EXECUTION-PLAN-RBAC.md`、`PLAN-RBAC-IMPLEMENTATION.md`、`IMPLEMENTATION-PLAN-RBAC.md`、`PLAN-AFTERSALES-LOGISTICS.md`、`I18N-CONTENT-BACKLOG.md`、`PLAN-DIY-PAGE-DECORATION.md`、`TRACK-admin-login-freeze.md`、`payment-stripe-integration.md`、`AUTH-SECURITY-TODO.md`、`DEVELOPMENT-LOG.md`；已实现项转为历史记录，不删除正文
+- DEV-RULES 新增 §26「文档 · 待办 · CHANGELOG 自动同步」：合入稳定分支或阶段性完工须在同一次任务内同步 CHANGELOG / TODO-MASTER / 受影响设计文档 / API-REFERENCE，未完成项强制写入子项进度、已完成清单、未完成清单、阻塞分类与后续规划；同步提交独立为 `docs(sync): ...`；同步更新 `docs/DEV-RULES-INDEX.md` 红线清单与任务映射
 
 ### 验证
 - `helm lint k8s` 通过；`helm template` 在 traefik IngressRoute、nginx Ingress、关闭 ingress 三种场景均渲染成功（helm v3.16.4）

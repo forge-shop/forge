@@ -127,10 +127,10 @@
 
 ## 7. 遗留与待办
 
-- [ ] `fix/admin-chunk-load-reload`（C 方案）尚未并入，需确认是否保留 / 合并；
-- [ ] `fix/rebuild-discipline-gateway-logs`（A 方案）尚未并入；
+- [x] `fix/admin-chunk-load-reload`（C 方案）尚未并入，需确认是否保留 / 合并；→ **2026-12-19 核实：分支已清零**，`git branch --no-merged dev` 仅剩 `main`，两条遗留分支均已不存在；
+- [x] `fix/rebuild-discipline-gateway-logs`（A 方案）尚未并入；→ **2026-12-19 核实：同上，已清零**；
 - [ ] 本问题在用户侧转入观察：**若再次复现，回到本档案追加记录，并先核对 §4 已排除假设，不要重复排查**；
-- [ ] 本档案是否随 `d15c7de` 一同走 PR 合入 dev，待用户确认。
+- [x] 本档案是否随 `d15c7de` 一同走 PR 合入 dev，待用户确认。→ **2026-12-19 核实：已在 `dev` 分支**（当前 `fix/docs-todo-sync` 与 `dev` 工作树文件差异为 0）。
 
 ---
 

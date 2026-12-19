@@ -1,3 +1,4 @@
+import logging
 import mimetypes
 import typing
 from collections.abc import AsyncIterator, Awaitable
@@ -9,6 +10,10 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+
+from forge.main.config import settings
+
+logger = logging.getLogger(__name__)
 
 # Windows 的 mimetypes 不识别部分媒体扩展名，StaticFiles 会回退为
 # application/octet-stream，导致浏览器/下载器（IDM 等）把图片当未知二进制
@@ -25,6 +30,15 @@ _UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Startup
+    # P0 启动守卫：生产环境 SECRET_KEY 为默认值/空/过短时直接启动失败，
+    # 避免带着可推导密钥上线导致 JWT 可伪造、配置密文可解密；开发环境仅告警。
+    _secret_key_problems = settings.verify_secret_key()
+    if _secret_key_problems:
+        logger.warning(
+            "SECRET_KEY 弱配置（app_env=%s）：%s",
+            settings.app_env,
+            "；".join(_secret_key_problems),
+        )
     try:
         from forge.main.scheduler import start_scheduler
 

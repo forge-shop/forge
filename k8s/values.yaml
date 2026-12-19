@@ -134,7 +134,11 @@ backend:
     port: 8000
   env:
     openaiApiKey: sk-placeholder
+    # 必须由部署方覆盖为 `openssl rand -hex 32` 生成的强密钥：APP_ENV=production 时
+    # 后端启动守卫发现默认值/短密钥会直接启动失败（P0，DEV-RULES §26 记录）。
     jwtSecretKey: dev-secret-key-change-in-production
+    # 集群内默认按生产口径运行：SECRET_KEY 未真实注入时宁可启动失败，也不要静默跑弱密钥
+    appEnv: production
     sqlEcho: "false"
     dbPoolSize: "10"
     dbMaxOverflow: "20"

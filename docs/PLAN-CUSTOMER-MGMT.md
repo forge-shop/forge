@@ -1,6 +1,8 @@
 # PLAN: C 端客户管理（Admin Users 模块重构）
 
-> 分支：feature/customer-mgmt ｜ 状态：实施中 ｜ 创建：2026-09-04
+> 分支：feature/customer-mgmt ｜ 状态：**已实施完成（2026-12-19 核实）**，本文档转为历史记录 ｜ 创建：2026-09-04
+>
+> **2026-12-19 状态核实**：`migrations/versions/0031_users_add_phone.py` 已落库；`backend/src/forge/api/admin/v1/users.py` 已具备 `require_permission` × 7 的完整 CRUD（列表/详情/新建/更新/改密/删除）；`admin/src/views/users` 页面存在。原"实施中"状态已过期。§7 的 e2e 勾选项属用户侧人工验证动作（非代码缺口），不进入 `docs/TODO-MASTER.md`。
 
 ## 1. 背景与现状
 

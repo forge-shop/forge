@@ -7,6 +7,8 @@ data:
   REGION: {{ .Values.global.region | quote }}
   DEFAULT_CURRENCY: {{ .Values.global.defaultCurrency | quote }}
   DEBUG: {{ .Values.global.debug | quote }}
+  # P0：运行环境标识，production 时后端启动守卫强制校验 SECRET_KEY 强度
+  APP_ENV: {{ .Values.backend.env.appEnv | quote }}
   SQL_ECHO: {{ .Values.backend.env.sqlEcho | quote }}
   DB_POOL_SIZE: {{ .Values.backend.env.dbPoolSize | quote }}
   DB_MAX_OVERFLOW: {{ .Values.backend.env.dbMaxOverflow | quote }}

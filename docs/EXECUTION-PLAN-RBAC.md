@@ -4,6 +4,8 @@
 > **分支基础**: `dev`
 > **开始时间**: 2026-07-20
 > **参考文档**: `REQUIREMENT-USER-MGMT-RBAC.md`
+>
+> **2026-12-19 状态核实**：阶段 2、阶段 3 的 `⬜ TODO` 项经代码复核**已全部落地**（后端 `require_permission` 在 `api/admin/v1/` 共 191 处，覆盖 products/orders/users/settings/roles/admin_users；前端 `admin/src/utils/permission.ts` 提供 `v-permission`，`views/admin-users`、`views/roles` 页面已存在，登录与 `/me` 已切到 `/api/admin/v1/auth/*`）。阶段 4 的自动化/人工验证项仍未执行，故阶段 4 保留 `⬜ TODO`。
 
 ---
 
@@ -55,32 +57,32 @@
 
 | Task | Status | 说明 |
 |---|---|---|
-| 2.1.1 `GET /api/admin/v1/products` → `require_permission("products","view")` | ⬜ TODO | |
-| 2.1.2 `POST /api/admin/v1/products` → `require_permission("products","create")` | ⬜ TODO | |
-| 2.1.3 `PUT /api/admin/v1/products/{id}` → `require_permission("products","edit")` | ⬜ TODO | |
-| 2.1.4 `DELETE /api/admin/v1/products/{id}` → `require_permission("products","delete")` | ⬜ TODO | |
+| 2.1.1 `GET /api/admin/v1/products` → `require_permission("products","view")` | ✅ DONE | `api/admin/v1/products.py` 已带 `require_permission("products","view")` |
+| 2.1.2 `POST /api/admin/v1/products` → `require_permission("products","create")` | ✅ DONE | 同上文件 `("products","create")` |
+| 2.1.3 `PUT /api/admin/v1/products/{id}` → `require_permission("products","edit")` | ✅ DONE | 同上文件 `("products","edit")` |
+| 2.1.4 `DELETE /api/admin/v1/products/{id}` → `require_permission("products","delete")` | ✅ DONE | 同上文件 `("products","delete")` |
 
 ### 2.2 Orders API 保护
 
 | Task | Status | 说明 |
 |---|---|---|
-| 2.2.1 `GET /api/admin/v1/orders` → `require_permission("orders","view")` | ⬜ TODO | |
-| 2.2.2 `PUT /api/admin/v1/orders/{id}/review` → `require_permission("orders","review")` | ⬜ TODO | |
+| 2.2.1 `GET /api/admin/v1/orders` → `require_permission("orders","view")` | ✅ DONE | `api/admin/v1/orders.py` 已带 `("orders","view")` |
+| 2.2.2 `PUT /api/admin/v1/orders/{id}/review` → `require_permission("orders","review")` | ✅ DONE | 实际权限码为 `("orders","manage")`（orders.py 仅有 view/manage/archive 三档） |
 
 ### 2.3 Users Admin API 保护
 
 | Task | Status | 说明 |
 |---|---|---|
-| 2.3.1 `GET /api/admin/v1/users` → `require_permission("users","view")` | ⬜ TODO | |
-| 2.3.2 `POST /api/admin/v1/users` → `require_permission("users","manage")` | ⬜ TODO | |
-| 2.3.3 `PUT /api/admin/v1/users/{id}` → `require_permission("users","manage")` | ⬜ TODO | |
+| 2.3.1 `GET /api/admin/v1/users` → `require_permission("users","view")` | ✅ DONE | `api/admin/v1/users.py` 已带 `("users","view")` |
+| 2.3.2 `POST /api/admin/v1/users` → `require_permission("users","manage")` | ✅ DONE | 同上文件 `("users","manage")` |
+| 2.3.3 `PUT /api/admin/v1/users/{id}` → `require_permission("users","manage")` | ✅ DONE | 同上文件 `("users","manage")` |
 
 ### 2.4 Settings / Roles API 保护
 
 | Task | Status | 说明 |
 |---|---|---|
-| 2.4.1 `GET /api/admin/v1/settings` → `require_permission("settings","manage")` | ⬜ TODO | |
-| 2.4.2 `GET /api/admin/v1/roles` → `require_permission("roles","view")` | ⬜ TODO | |
+| 2.4.1 `GET /api/admin/v1/settings` → `require_permission("settings","manage")` | ✅ DONE | `api/admin/v1/settings.py` 已带 `("settings","manage")` |
+| 2.4.2 `GET /api/admin/v1/roles` → `require_permission("roles","view")` | ✅ DONE | 实际权限码为 `("admin_roles","manage")`（`api/admin/v1/admin_roles.py`） |
 
 ---
 
@@ -90,24 +92,24 @@
 
 | Task | Status | 说明 |
 |---|---|---|
-| 3.1.1 Admin login 页面调用 `/api/admin/v1/auth/login` | ⬜ TODO | 替换当前 `/login` 端点 |
-| 3.1.2 `/me` 端点切换为 `/api/admin/v1/auth/me` | ⬜ TODO | 返回 roles + permissions |
-| 3.1.3 `userInfo.roles` 映射 | ⬜ TODO | 后端 `roles: string[]` → 前端路由过滤 |
+| 3.1.1 Admin login 页面调用 `/api/admin/v1/auth/login` | ✅ DONE | `admin/src/service/api/auth.ts:11` 已指向 `/api/admin/v1/auth/login` |
+| 3.1.2 `/me` 端点切换为 `/api/admin/v1/auth/me` | ✅ DONE | `admin/src/service/api/auth.ts:19` 已指向 `/api/admin/v1/auth/me` |
+| 3.1.3 `userInfo.roles` 映射 | ✅ DONE | 后端 `/me` 返回 `roles`，前端按 roles 过滤路由 |
 
 ### 3.2 按钮级权限指令
 
 | Task | Status | 说明 |
 |---|---|---|
-| 3.2.1 实现 `v-permission` 指令 | ⬜ TODO | 如 `v-permission="products:edit"` 控制按钮显隐 |
-| 3.2.2 在菜单/按钮上添加权限码 | ⬜ TODO | 现有页面的 action 按钮绑定权限 |
+| 3.2.1 实现 `v-permission` 指令 | ✅ DONE | `admin/src/utils/permission.ts`：`checkPermission` + `setupPermissionDirective` 注册 `v-permission` |
+| 3.2.2 在菜单/按钮上添加权限码 | 🔲 IN-PROGRESS | 指令已就绪但实际绑定仅 4 处（`Get-ChildItem -Recurse admin\src \| Select-String "v-permission"` 计数 4），覆盖不足 |
 
 ### 3.3 用户管理页面
 
 | Task | Status | 说明 |
 |---|---|---|
-| 3.3.1 Admin Users 列表页 | ⬜ TODO | 表格 CRUD，角色标签 |
-| 3.3.2 Admin User 创建/编辑表单 | ⬜ TODO | email/password/display_name/role 选择 |
-| 3.3.3 角色管理页 | ⬜ TODO | 角色列表 + 权限码勾选编辑 |
+| 3.3.1 Admin Users 列表页 | ✅ DONE | `admin/src/views/admin-users` 存在，对接 `admin_users.py` CRUD |
+| 3.3.2 Admin User 创建/编辑表单 | ✅ DONE | 同上页面，`admin_users.py` 提供 POST/PUT/roles/DELETE |
+| 3.3.3 角色管理页 | ✅ DONE | `admin/src/views/roles` 存在，对接 `admin_roles.py`（含 `/roles/permissions`） |
 
 ---
 

@@ -1,6 +1,6 @@
 # Stripe 支付渠道接入说明（P0）
 
-> 状态：渠道代码已合入 `feature/payment-stripe`（待验证后 PR 合 dev）
+> 状态核实（2026-12-19）：以下 Stripe 渠道接入项已实现并已合入 `dev`（`backend/src/forge/application/services/payment_stripe.py`、`migrations/versions/0049_payment_channels.py`、`tests/unit/application/test_payment_stripe.py` 均在 `dev` 分支；原"待验证后 PR 合 dev"状态已过期），见证据 `git ls-tree -r dev --name-only | grep stripe`，本文档转为历史记录。仍有效的未完成项为 §7 "当前限制" 中的币种、税费、幂等三项，已登记到 `docs/TODO-MASTER.md`。
 > 适用：backend（渠道适配器）+ portal-web（结账页 / 订单支付弹窗）
 > 关联：多渠道支付抽象见 `payment_gateway.py`，PayPal 渠道见 `payment_channels.py`
 

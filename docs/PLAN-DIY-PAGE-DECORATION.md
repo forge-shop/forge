@@ -3,6 +3,8 @@
 > 基于项目现有架构（FastAPI + SQLAlchemy + Vue 3 + NaiveUI + Nuxt 3）设计，完全对齐现有技术栈、代码风格、DDD 分层公约。
 
 > v2.0 — 已对齐实际代码实现（2026-08-10 更新）
+>
+> **2026-12-19 状态核实**：本方案所依赖的 DIY 页面装修数据层已下线——`backend/migrations/versions/0010_drop_diy_tables.py` 删除 `diy_pages` / `diy_components` / `diy_page_components` 三表，重构提交 `527f210 refactor(site): 页面装修重构为站点配置，删除页面模块/组件库/结构编辑` 已把"页面装修"收敛为"站点配置"；库内已无任何 `diy%` / `page%` 表。因此 §五 第三阶段三项（Video 组件、移动端适配、权限完善）**随功能下线不再实施**（第一阶段/第二阶段标记为 ✅ 的能力为历史记录），本文档转为历史记录。商品详情块（`admin/src/views/products-detail/ProductDetailBlocks.vue` 的 `type === 'video'`）属另一功能，与 DIY 装修组件库无关。
 
 ---
 
@@ -1114,13 +1116,13 @@ const { data: products } = await useFetch('/api/v1/products/', {
 | 任务 | 内容 | 状态 |
 |------|------|------|
 | 富文本编辑器 | `widgets/RichTextEditor.vue` widget（`ui:widget: rich-editor`） | ✅ 已提前实现 |
-| Video 组件 | 视频渲染 + 封面图 | ⬜ 待实现 |
+| Video 组件 | 视频渲染 + 封面图 | ⬜ 不再实施（2026-12-19 核实：DIY 表已于 `0010_drop_diy_tables` 下线，见头部） |
 | 预览功能 | `preview=true` 参数绕过 Redis 直查 DB（含 draft） | ✅ |
 | 设为首页 | `is_default` 机制 + 系统页 page_type 控制 | ✅ |
 | 与 `site_profiles` 共存 | Profile 配置中 `diyPageSlug` 字段 | ✅ |
-| 移动端适配 | Nuxt 端响应式 + Tailwind 断点 | ⬜ 待实现 |
+| 移动端适配 | Nuxt 端响应式 + Tailwind 断点 | ⬜ 不再实施（2026-12-19 核实：DIY 渲染层随表下线；`portal-web/app/components/diy` 残留组件含 14 处断点类） |
 | SEO 优化 | `useHead` 输出页面级 title/description | ✅ 已提前实现 |
-| 权限完善 | Casbin 策略 + 前端按钮级权限 | ⬜ 待实现 |
+| 权限完善 | Casbin 策略 + 前端按钮级权限 | ⬜ 不再实施（2026-12-19 核实：DIY 后台接口随表下线；`v-permission` 指令已存在于 `admin/src/utils/permission.ts`） |
 
 ### 与现有 `site_profiles` 的共存策略
 
