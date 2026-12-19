@@ -1,6 +1,6 @@
 # PLAN：Shop 双模式履约（自采购 / 一件代发）改造方案
 
-> 状态：**已定稿待实施**（决策方向经用户确认「按建议来」）
+> 状态核实（2026-12-19）：以下双模式履约改造已实现（`migrations/versions/0034_products_fulfillment_mode.py`、`0035_order_refund_line_procure.py`、`products.fulfillment_mode` 与 `order_items` 履约快照字段均在库），原"已定稿待实施"状态已过期，本文档转为历史记录。其中"不接真实物流商 API（tracking_url 维持 mock）"仍成立，见证据 `backend/src/forge/api/admin/v1/orders.py:74`，已登记到 `docs/TODO-MASTER.md`。
 > 分支：`feature/admin-order-management`（挂起分支上继续演进，不单独从 dev 另开分支）
 > 关联文档：`docs/DEV-RULES.md`（§1 版本管理、§13 质量门槛、§14 数据安全、§19 方案对标评审）
 

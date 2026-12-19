@@ -1,6 +1,8 @@
 # 售后（退货/退款）与物流能力建设规划（一期）
 
 > 版本：v1（评审中，未定稿前不进入实施）
+>
+> **2026-12-19 状态核实**：Batch 1、Batch 2 **已实施**（证据：`backend/src/forge/api/v1/returns.py`、`backend/src/forge/api/admin/v1/returns.py`、`infrastructure/persistence/repositories/return_repo.py`、`migrations/versions/0036_return_requests.py`/`0037_return_shipment.py`、`main/scheduler.py:88` `daily_return_expire` 超时关闭任务、`portal-web/app/pages/returns.vue`、`admin/src/views/returns/index.vue`；库内已有 `return_requests`/`return_items` 表）；**Batch 3（物流供应商 API 管理 + 自动取号）未实施**，`backend/src/forge/api/admin/v1/orders.py:74` 的 `tracking_url` 仍为 `https://mock-track.example/`，无 provider/channel 表与 `ShippingAdapter` 实现，该项已登记到 `docs/TODO-MASTER.md`。§10 的 D3、D4 决策仍待拍板。
 > 日期：2026-09-12
 > 关联：`PLAN-DUAL-FULFILLMENT.md`、`DEV-RULES.md`（§1 版本管理、§5 执行前计划、§14 数据与发布安全、§19 方案对标评审）
 > 覆盖范围：订单管理 9 项问题清单全部（P0/P1/P2），其中第 8 项 C 端退货通道与第 7 项物流供应商 API 为一期新增能力主体
@@ -299,7 +301,7 @@ class ShippingAdapter(Protocol):
 
 > 分支前置：按 §1.1，开工前先确认分支策略（见 §10 待决策 D1）。
 
-### Batch 1 — 订单体验缺陷修复（无 migration）
+### Batch 1 — 订单体验缺陷修复（无 migration）· 状态：✅ 已实施（2026-12-19 核实）
 
 | 项 | 文件 | 动作 |
 |---|---|---|
@@ -313,7 +315,7 @@ class ShippingAdapter(Protocol):
 
 验收：逐项手动复现原缺陷 → 修复后回归（含未登录加购、未付款取消、已取消去支付、拒单退款、状态文案）；后端过 ruff/mypy，前端过 lint/typecheck；Admin 端 `build --no-cache` + 容器重建（无 HMR）。
 
-### Batch 2 — 退货退款通道（C 端 + admin，migration 0036）
+### Batch 2 — 退货退款通道（C 端 + admin，migration 0036）· 状态：✅ 已实施（2026-12-19 核实）
 
 1. ORM 三表（`return_requests` / `return_items`）+ repository + 领域规则（幂等、金额上限、行级数量校验）
 2. C 端 5 个接口 + admin 7 个接口（含审批/验货/退款）
@@ -322,7 +324,7 @@ class ShippingAdapter(Protocol):
 5. 前端：C 端申请与详情页、admin 售后工作台（列表 + 详情 + 审核动作）
 6. 端到端验证：下单 → 支付 → 发货 → C 端申请 → admin 审批 → 验货 → 退款 → C 端展示
 
-### Batch 3 — 物流供应商 API 管理（migration 0037）
+### Batch 3 — 物流供应商 API 管理（migration 0037）· 状态：⬜ 未实施（2026-12-19 核实，仍为有效待办）
 
 1. provider/channel 表 + `shipments` 扩列
 2. `ShippingAdapter` 协议 + `ManualAdapter` 兜底 + provider 注册表

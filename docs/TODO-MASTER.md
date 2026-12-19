@@ -1,0 +1,77 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: 14f48488fead00d28e11c31f9845685c_9ab241e4fbc211f19c36525400075d61
+    ReservedCode1: rfCOil4xndvZpjoUpLGGH6b4RcMPBerc2XOdjVEiOKud3NPoIe/xPVrZvxKphmgTlzVHQIcpbKq8ZFYYDjQMpcDCOXjFI/d2dxJoq+HGIo1kSU1kILoGHjI+tT7sLOy+Vvx+sxZyMJyJwhRUBte+9rJ8W6L9V9tP95fJgJyRCf/z6dWd0t0+lWjW5f0=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: 14f48488fead00d28e11c31f9845685c_9ab241e4fbc211f19c36525400075d61
+    ReservedCode2: rfCOil4xndvZpjoUpLGGH6b4RcMPBerc2XOdjVEiOKud3NPoIe/xPVrZvxKphmgTlzVHQIcpbKq8ZFYYDjQMpcDCOXjFI/d2dxJoq+HGIo1kSU1kILoGHjI+tT7sLOy+Vvx+sxZyMJyJwhRUBte+9rJ8W6L9V9tP95fJgJyRCf/z6dWd0t0+lWjW5f0=
+---
+
+# Forge 待办总表（唯一真相）
+
+> 最后核对日期：2026-12-19
+> 基线提交：`dev` 最新 `3f3711d`（本次核对在派生分支 `fix/docs-todo-sync` 上进行，改动仅限 `docs/`）
+> 核对方法：逐项对 `docs/` 下的 PLAN/TODO/TRACK 文档与当前代码、数据库、migration 交叉验证——
+> 1. 代码检索（`Get-ChildItem -Recurse ... | Select-String`）确认能力是否真实存在，记录文件与行号；
+> 2. `backend/migrations/versions/` 确认表结构是否已落库；
+> 3. 运行中 `forge-postgres` 容器内 `\dt` / `select count(*)` 直接核对表与数据（如 i18n `content` 表 ar/de/fr 各 11 行）；
+> 4. `git branch --no-merged dev`、`git ls-tree dev` 确认分支与提交是否已并入 dev。
+>
+> 收录规则：只收「经上述核对确认仍未实现 / 部分实现」的项。已被代码证明完成的事项一律不入表；因功能下线而取消的事项（如 DIY 页面装修第三阶段）不入表。
+
+## 待办条目
+
+| 编号 | 事项 | 优先级 | 模块 | 当前状态 | 证据位置 | 来源文档 |
+|---|---|---|---|---|---|---|
+| TM-01 | `SECRET_KEY` 生产环境强制注入 + 「使用默认密钥则启动失败」启动守卫 | P0 | 后端安全 / 配置 | 未完成 | `backend/src/forge/main/config.py:14` 默认值仍为 `dev-secret-key-change-in-production`；全后端无生产环境校验或启动守卫 | `docs/AUTH-SECURITY-TODO.md` §P0-1 |
+| TM-02 | Stripe 会话携带税费（`tax_amount` / `automatic_tax`） | P0 | 支付 / 税费 | 未实现 | `backend/src/forge/application/services/payment_stripe.py` 无 `tax_amount` / `automatic_tax` 命中；`docs/payment-stripe-integration.md` §7「税费」 | `docs/payment-stripe-integration.md` §7 |
+| TM-03 | 支付 webhook 事件幂等（事件去重表） | P0 | 支付 / 幂等 | 未实现 | 数据库无 webhook 事件幂等表；`backend/src/forge/application/services/payment_gateway.py:241` 注明 confirm 幂等仅内存 | `docs/payment-stripe-integration.md` §7 |
+| TM-04 | 多币种汇率落单（下单按汇率换算 + 落库汇率快照） | P0 | 定价 / 支付 | 未实现 | `backend/src/forge/api/v1/cart.py:37` `CURRENCY="USD"` 硬编码；全仓无 `exchange_rate` / `exchangeRate` | `docs/payment-stripe-integration.md` §7 |
+| TM-05 | Token refresh 机制（短效 access + 长效 refresh + 轮换） | P1 | 认证 / 会话 | 未开始 | `backend/src/forge/main/config.py:48` 存在 `refresh_token_expire_days` 但全仓无任何使用点，无 refresh 端点；`refresh` 仅出现在物流供应商凭证逻辑 | `docs/AUTH-SECURITY-TODO.md` §P1-3 |
+| TM-06 | Cookie `httpOnly`（后端 `Set-Cookie` 或 BFF 代理方案） | P1 | 认证 / XSS 防护 | 未开始 | 全后端无 `set_cookie` 调用，`forge_token` 仍由前端写入 | `docs/AUTH-SECURITY-TODO.md` §P1-2 |
+| TM-07 | 网关层限流（`limit_req` / `limit_conn`） | P1 | 网关 / 安全 | 未开始 | `gateway/nginx.conf` 中 `limit_req` / `limit_conn` 计数为 0；现有限流为进程内 `SlidingWindowLimiter`（`api/v1/auth.py:26` 登录 5/60s、`:27` 注册 3/60s；`api/admin/v1/auth.py:24` 5/60s），多副本会放大放行量 | `docs/AUTH-SECURITY-TODO.md` §P1-4、`docs/architecture-reverse-proxy-gateway.md` |
+| TM-08 | RBAC 端到端权限矩阵测试与安全审计（Phase 5 / 阶段 4 验证） | P1 | 权限 / 测试 | 未完成 | `backend/tests` 仅有 `unit/api/test_admin_roles.py`，无 RBAC 端到端用例；`EXECUTION-PLAN-RBAC.md` 阶段 4 的未登录拒绝、非授权角色拒绝、Token 过期、菜单可见性、按钮权限、角色切换、密码修改等验证项均无执行记录 | `docs/PLAN-RBAC-IMPLEMENTATION.md` Phase 5、`docs/EXECUTION-PLAN-RBAC.md` 阶段 4、`docs/IMPLEMENTATION-PLAN-RBAC.md` §4.1 |
+| TM-09 | 宠物推荐接口从占位改为真实实现 | P1 | C 端 / 推荐 | 占位 | `backend/src/forge/api/v1/pets.py` 的 `/pets/{pet_id}/recommendations` 直接 `return {"items": []}`（API 契约见 `docs/API-REFERENCE.md:168`） | 代码核实；契约声明见 `docs/API-REFERENCE.md` |
+| TM-10 | 前端按钮级权限码覆盖（`v-permission` 全量绑定） | P1 | 前端权限 | 部分实现（指令已就绪，绑定仅 4 处） | `admin/src/utils/permission.ts` 已导出 `checkPermission` / `vPermission` 并注册 `app.directive('permission', ...)`；`admin/src` 全仓 `v-permission` 使用计数 4 | `docs/EXECUTION-PLAN-RBAC.md` §3.2.2、`docs/IMPLEMENTATION-PLAN-RBAC.md` §2.2.3 |
+| TM-11 | 角色查询 TTL 缓存（降低 `admin_users` 查询压力） | P2 | 权限 / 性能 | 未开始 | 仅 `backend/src/forge/main/config.py:53` 的 `lru_cache`，无角色查询 TTL 缓存 | `docs/AUTH-SECURITY-TODO.md` §P2-5 |
+| TM-12 | 物流供应商 API 管理 + 自动取号（售后 Batch 3） | P2 | 履约 / 物流 | 未实施 | `backend/src/forge/api/admin/v1/orders.py:74` 的 `tracking_url` 仍为 `https://mock-track.example/`；无 provider/channel 表、无 `ShippingAdapter` 实现（migration 0037 为 `return_shipment`，与本项无关） | `docs/PLAN-AFTERSALES-LOGISTICS.md` Batch 3（问题 7）、`docs/PLAN-DUAL-FULFILLMENT.md` |
+| TM-13 | 多语言页面 `hreflang` 备用链接 | P2 | SEO / i18n | 未实现 | `portal-web` 源码无 `hreflang`（仅 `node_modules` 命中） | `docs/I18N-CONTENT-BACKLOG.md` §3 |
+
+## 优先级口径
+
+- **P0**：安全红线或直接影响资金/数据正确性，上线前必须关闭。
+- **P1**：影响安全纵深、可测试性或核心体验，建议下个迭代关闭。
+- **P2**：性能优化、能力扩展与 SEO 完善，可迭代排期。
+
+## 附：外部前提 / 阻塞项（非代码，需老板提供或决策）
+| 编号 | 事项 | 现状 | 影响 |
+|---|---|---|---|
+| BL-01 | Stripe 生产/测试凭证（`sk_test_`/`sk_live_`、`whsec_`） | `docker/.env` 中 `STRIPE_SECRET_KEY`、`STRIPE_WEBHOOK_SECRET` 为空，`FORGE_PAYMENT_ENABLED_CHANNELS=paypal,mock`（stripe 未启用） | Stripe 渠道对 C 端保持关闭，TM-02/TM-03 实现后仍无法真机验证 |
+| BL-02 | PayPal Webhook ID | `docker/.env` 中 `PAYPAL_WEBHOOK_ID` 为空（`PAYPAL_MODE=sandbox`，client id/secret 已配置） | PayPal 异步通知无法验签，仅能靠前端回跳确认 |
+
+## 附：待老板拍板的决策项（不属实现待办）
+
+| 决策点 | 内容 | 现状 | 来源文档 |
+|---|---|---|---|
+| D3 | 退款方式一期范围：人工确认退款 + 凭证号，还是接网关自动原路退 | 一期代码为人工确认 + `credit_memo_no`，是否扩到自动退款待定 | `docs/PLAN-AFTERSALES-LOGISTICS.md` §10 |
+| D4 | 物流轨迹服务选型：17TRACK / AfterShip / 暂不接 | 需第三方 API Key，与 TM-12 联动 | `docs/PLAN-AFTERSALES-LOGISTICS.md` §10 |
+
+## 已核实完成、不再计入待办的事项（防重复认领）
+
+| 事项 | 核实结论 | 证据位置 |
+|---|---|---|
+| 下单税费写入订单 | 已完成 | `api/v1/cart.py:138` 计算 `tax_amount`；`infrastructure/persistence/repositories/order_repo.py:720-728` 写入 `order.tax` / `tax_rate` / `tax_name` / `tax_inclusive`；`models.py:717-722` 对应列（`order_repo.py:381` 的 `Decimal("0")` 属退款拆分上下文，不是下单缺口） |
+| 遗留分支清理 | 已完成 | `git branch --no-merged dev` 仅剩 `main` |
+| i18n 三语内容录入（11 页 × ar/de/fr） | 已完成 | `content` 表 en/zh/ar/de/fr 各 11 行，合计 55 行，`max(updated_at)=2026-11-07 16:37:32` |
+| Stripe 渠道主体接入 | 已完成并合入 dev | `application/services/payment_stripe.py`、`migrations/versions/0049_payment_channels.py`、`tests/unit/application/test_payment_stripe.py` |
+| 双履约模式（自营/代发） | 已完成 | `migrations/versions/0034_products_fulfillment_mode.py`、`0035_order_refund_line_procure.py`；`products.fulfillment_mode`、`order_items` 履约快照字段 |
+| 客户管理（代建/冻结/重置/删除保护） | 已完成 | `migrations/versions/0031_users_add_phone.py`；`api/admin/v1/users.py`（`require_permission` × 7）；`admin/src/views/users` |
+| 图片保护 P0–P4 | 已完成 | `gateway/nginx.conf:82-108` referer 防盗链；`resources.py:280-292` 水印、`:905` pHash 检索、`:969` `/forensics/verify`；`minio_proxy.py:48-54` 签名 URL |
+| 售后 Batch 1 / Batch 2（退货退款通道） | 已完成 | `api/v1/returns.py`、`api/admin/v1/returns.py`、`return_repo.py`、`0036_return_requests.py`、`0037_return_shipment.py`、`main/scheduler.py:88` `daily_return_expire` |
+| 反向代理网关主体 | 已完成 | `gateway/nginx.conf`、`admin/nginx.conf` |
+| RBAC Phase 1–3（后端权限码 + 前端指令与页面） | 已完成 | `main/rbac.py`；`api/admin/v1` 下 `require_permission` × 191；`admin/src/utils/permission.ts`；`admin/src/views/admin-users`、`views/roles` |
+| 管理端登录冻结问题 | 已修复并归档 | `docs/TRACK-admin-login-freeze.md`（修复提交 `d15c7de`，已在 `dev`） |
+| DIY 页面装修第一阶段/第二阶段 | 已完成（随后功能重构下线） | `migrations/versions/0010_drop_diy_tables.py`、提交 `527f210`；第三阶段三项随下线取消，不入待办 |
+*（内容由AI生成，仅供参考）*

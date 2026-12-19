@@ -4,6 +4,8 @@
 > 开发范围: 管理后台后端 6 个 Phase（Supplier / Admin路由+权限 / Order扩展+物流 / 定价引擎 / MCP Server / AI Search Pipeline）  
 > 测试覆盖: 106 个单元测试，100% 通过
 
+> **2026-12-19 状态核实**：本文档为 2026-06-24 的历史开发日志，正文所述 6 个 Phase 均已交付并演进（`require_role` 三角色方案已整体由 `require_permission` 权限码方案取代，现 `api/admin/v1` 下 `require_permission` 共 191 处；后端测试已扩至 `backend/tests` 多个 unit 套件）。文中"待办/后续"类表述不再代表当前状态，本文档转历史记录，不列入待办总表。
+
 ---
 
 ## 1. 新增模块架构

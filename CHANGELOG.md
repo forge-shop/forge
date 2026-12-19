@@ -25,6 +25,11 @@
 - portal-web 移除 `/admin` 占位守卫分支（管理端为独立应用，portal-web 不承载该路径）
 - `docs/AUTH-SECURITY-TODO.md` 按真实代码复核重写：标记已完成项，剩余缺口收敛为 SECRET_KEY 部署核查、Token 刷新、Cookie httpOnly（BFF 评估）、网关层限流
 
+**文档体系（docs/TODO-MASTER.md 建立）**
+- 新增 `docs/TODO-MASTER.md` 作为唯一真相待办总表，登记 13 项真实待办（TM-01…TM-13）、2 项外部阻塞（BL-01/02）、2 项待决策（D3/D4），并单列"已核实完成"清单防止重复认领
+- 按代码级核实结论更新 14 份历史文档状态：`PLAN-DUAL-FULFILLMENT.md`、`PLAN-CUSTOMER-MGMT.md`、`IMAGE-PROTECTION-PLAN.md`、`architecture-reverse-proxy-gateway.md`、`EXECUTION-PLAN-RBAC.md`、`PLAN-RBAC-IMPLEMENTATION.md`、`IMPLEMENTATION-PLAN-RBAC.md`、`PLAN-AFTERSALES-LOGISTICS.md`、`I18N-CONTENT-BACKLOG.md`、`PLAN-DIY-PAGE-DECORATION.md`、`TRACK-admin-login-freeze.md`、`payment-stripe-integration.md`、`AUTH-SECURITY-TODO.md`、`DEVELOPMENT-LOG.md`；已实现项转为历史记录，不删除正文
+- DEV-RULES 新增 §26「文档 · 待办 · CHANGELOG 自动同步」：合入稳定分支或阶段性完工须在同一次任务内同步 CHANGELOG / TODO-MASTER / 受影响设计文档 / API-REFERENCE，未完成项强制写入子项进度、已完成清单、未完成清单、阻塞分类与后续规划；同步提交独立为 `docs(sync): ...`；同步更新 `docs/DEV-RULES-INDEX.md` 红线清单与任务映射
+
 ### 验证
 - `helm lint k8s` 通过；`helm template` 在 traefik IngressRoute、nginx Ingress、关闭 ingress 三种场景均渲染成功（helm v3.16.4）
 

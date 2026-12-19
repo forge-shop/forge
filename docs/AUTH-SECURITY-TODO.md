@@ -2,6 +2,8 @@
 
 > **状态**：2026-12-15 复核。本文档已按仓库真实代码重写，此前版本中"JWT 占位、角色占位"的描述已过时。
 >
+> **2026-12-19 状态核实**：上方"已完成"表 8 项经代码复核全部成立；P0（1 项）与 P1（3 项）、P2（2 项）**均未落地**。本文档仍为**有效待办清单**，不是历史记录。
+>
 > **涉及位置**：
 > - `backend/src/forge/main/dependencies.py`（admin 侧鉴权）
 > - `backend/src/forge/api/v1/auth.py`（C 端鉴权）
@@ -37,6 +39,8 @@
 
 **要求**：部署清单强制注入 `SECRET_KEY`，发布前核查 `forge-backend` 容器环境变量已生效；后续可加"生产环境使用默认密钥则启动失败"的启动守卫。
 
+**2026-12-19 证据**：`backend/src/forge/main/config.py:14` 默认值仍为 `dev-secret-key-change-in-production`；全后端无生产环境校验或启动守卫。
+
 ---
 
 ## P1 — 建议上线前完成
@@ -54,6 +58,8 @@
 
 **结论**：单独立项评估，不在本清单内顺手改。
 
+**2026-12-19 证据**：全后端无 `set_cookie` 调用，Cookie 仍由前端写入。
+
 ### 3. Token 有效期错配（缺 refresh）
 
 **当前**：JWT `access_token_expire_minutes = 30`，Cookie `maxAge` 为 7 天。
@@ -61,6 +67,8 @@
 **表现**：登录 30 分钟后接口 401，前端 `fetchUser()` 收到 401 会清 token 并跳登录页，用户被"莫名登出"。
 
 **要求**：签发短效 access + 长效 refresh（access 15–30 分钟，refresh 7 天，使用后轮换），或按产品决策统一为单一有效期。
+
+**2026-12-19 证据**：`config.py:48` 存在 `refresh_token_expire_days` 但全仓无任何使用点，无 refresh 端点；`refresh` 仅出现在物流供应商凭证逻辑中。
 
 ### 4. 限流的多副本局限
 
@@ -70,6 +78,8 @@
 
 **要求**：Ingress / 网关层叠加同等策略（如 `limit_req` / Traefik RateLimit 中间件），后端限流保留为纵深防御；需全局精确计数时再引入 Redis。
 
+**2026-12-19 证据**：`gateway/nginx.conf` 中 `limit_req` / `limit_conn` 计数为 0；现有进程内 `SlidingWindowLimiter` 位于 `api/v1/auth.py:26`（登录 5/60s）、`:27`（注册 3/60s）、`api/admin/v1/auth.py:24`（5/60s）。
+
 ---
 
 ## P2 — 可迭代
@@ -77,6 +87,8 @@
 ### 5. 角色查询缓存
 
 `get_current_admin` 每次请求查 `admin_users`，高频接口可加 TTL 缓存（5 分钟）降低 DB 压力。属性能项，非安全阻塞。
+
+**2026-12-19 证据**：仅 `backend/src/forge/main/config.py:53` 的 `lru_cache`，无角色查询 TTL 缓存。
 
 ### 6. C 端角色路由守卫
 

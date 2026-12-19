@@ -1,7 +1,7 @@
 # Forge 商品图防盗与溯源方案
 
 > 目标：降低商品图片被盗用/店铺被克隆风险，并在图片被转载后能通过技术手段完成"图片归属 + 下载来源"取证。
-> 状态：方案评审稿，待用户确认决策项后分批实施。
+> 状态核实（2026-12-19）：以下 P0–P4 已全部实现（见证据：`gateway/nginx.conf:82-108` referer 防盗链；`backend/src/forge/api/admin/v1/resources.py:280-292` 上传水印 + `:905` pHash 检索 + `:969` `/forensics/verify` 取证入口；`backend/src/forge/infrastructure/services/url_signer.py` 签名 URL 校验接入 `api/minio_proxy.py:48-54`；`migrations/versions/0047_resource_phash.py`、`0048_resource_download_log.py`），原"方案评审稿，待用户确认决策项后分批实施"状态已过期，本文档转为历史记录。P5 反向图搜/克隆监测按用户决定搁置，不进待办。
 
 ## 1. 现状盘点
 
