@@ -416,3 +416,16 @@ PROCURING → PROCURE_FAILED (采购失败)
 - 验证：单测 `backend/tests/unit/main/test_secret_key_guard.py` 16 passed；`ruff check` 对改动文件 All checks passed；`mypy` 对 `config.py` 无问题；`nginx -t` 通过；`podman-compose build --no-cache backend` + `up -d --force-recreate backend gateway` 后全部容器 healthy
 - 端到端：开发环境启动日志出现 `SECRET_KEY 弱配置（app_env=development）` 告警后正常 `Application startup complete.`；容器内 `APP_ENV=production` 实测抛 `RuntimeError`；连续 8 次错误登录状态码 `401×5 → 429×3`，第 6 次起返回 `{"code":"RATE_LIMITED",...}` 且带 `Retry-After: 60`；`/api/v1/products` 200、`/admin/` 200 未受影响
 - 遗留：后端进程内 `SlidingWindowLimiter` 保留为纵深防御，多副本全局精确计数需后续引入 Redis（未立项）；本次无 API 契约变更，`docs/API-REFERENCE.md` 无需更新
+
+## 2026-12-20 安全加固批次复核验证：镜像陈旧修复与容器 DNS 故障
+
+- 背景：`fix/security-secret-guard-gateway-limit`（`810ea86` / `70d3983`）在本地重建后宣称验证通过，本轮独立复核发现该结论不成立：`localhost/forge-backend:latest` 实际为 24 小时前构建（旧镜像 `6ad03c2af5cb`），镜像内 `forge.main.config.Settings` 既无 `app_env` 也无 `verify_secret_key`，`application.lifespan` 亦无守卫调用。
+- 掩盖机制：`docker/docker-compose.yml` 的 backend 服务把 `../backend/src` bind mount 到 `/app/src`，镜像为 `pip install -e .` 可编辑安装，运行时导入走挂载源码（容器内 `config_file=/app/src/forge/main/config.py`、`lifespan_guard=True`），因此运行容器看起来"守卫生效"，但不带挂载的生产部署会完全缺失守卫。
+- 镜像重建：`podman build --no-cache --dns 223.5.5.5 --format docker -f backend/Dockerfile -t localhost/forge-backend:latest backend` → 新镜像 `b7601d9a2a41`；随后 `podman-compose --project-name docker -f docker/docker-compose.yml up -d --force-recreate backend`，`forge-backend Up (healthy)`。
+- 构建格式坑：首次以默认 OCI 格式构建时 `HEALTHCHECK` 被丢弃（构建日志 `HEALTHCHECK is not supported for OCI image format and will be ignored`），会导致 compose 的 `depends_on: service_healthy` 失去依据；改用 `--format docker` 重建后健康检查恢复，容器状态才回到 healthy。
+- 容器 DNS 故障：容器内 `/etc/resolv.conf` 仅 `169.254.1.1` / `192.168.127.1`，`mirrors.aliyun.com` 与 `pypi.org` 全部解析失败，`--no-cache` 构建在 `apt-get install curl` 处报 `E: Unable to locate package curl`（BUILD_RC=100）；显式加 `--dns 223.5.5.5` 后 apt 与 pip 恢复正常。该 DNS 缺陷属环境问题，尚未根治，后续构建仍需带 `--dns`。
+- 守卫验证（全新容器、无源码挂载，镜像 `b7601d9a2a41`）：`APP_ENV=production` + 仓库默认弱密钥 → `RuntimeError` 且 `Application startup failed. Exiting.`；`production` + 14 位短密钥 → `长度 14 < 32` 拒绝启动；`production` + 64 位强密钥 → `Application startup complete.` + `Uvicorn running`；`development` + 弱密钥 → 仅告警「SECRET_KEY 仍为仓库内置默认值」并正常启动。
+- 质量与运行态：`backend/tests/unit/main/test_secret_key_guard.py` 16 passed；`ruff check` 对 `config.py` / `application.py` / 测试文件 `All checks passed`；`nginx -t` syntax ok；`/health` 直连 `127.0.0.1:8002` 返回 200；经网关 `GET /api/v1/products?page=1&size=1` 返回 200。
+- 限流实测（重建后复测，8 次错误登录）：`401 ×5 → 429（后端 SlidingWindowLimiter，message "Too many requests, slow down."）→ 429 ×2（网关 @rate_limited，携带 Retry-After: 60）`，确认应用层与网关层双层限流均生效。
+- 遗留事项：① 容器 DNS 未根治，构建需手工 `--dns`；② `forge_auth` zone 被 `/api/v1/auth/login`、`/api/v1/auth/register` 与 `/api/admin/v1/auth/login` 共享同一 IP 配额，前台登录重试 6 次会连带锁死 admin 登录，建议拆分独立 zone；③ 网关未暴露 `/health`，仅容器内部健康检查可用。
+- 说明：本轮无源码变更，仅重建镜像与执行验证，工作区干净，未合并 dev、未推送远端。
