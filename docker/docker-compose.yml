@@ -24,7 +24,13 @@ x-common-vars: &common-vars
   MINIO_SIGNED_URL_SECRET: ${MINIO_SIGNED_URL_SECRET:-dev-sign-secret-change-in-production}
   ROCKETMQ_PROXY: http://rocketmq-proxy:8081
   OPENAI_API_KEY: ${OPENAI_API_KEY:-sk-placeholder}
-  JWT_SECRET_KEY: dev-secret-key-change-in-production
+  # P0 安全：后端实际读取 SECRET_KEY（pydantic Settings.secret_key），
+  # 旧键名 JWT_SECRET_KEY 已废弃——它不会被子进程读取，只会造成"已注入"的错觉。
+  # 本地开发默认弱密钥 + APP_ENV=development：启动仅告警，不阻断（见 config.verify_secret_key）。
+  # 预发/生产必须显式注入 SECRET_KEY（openssl rand -hex 32）并设 APP_ENV=production，
+  # 否则启动守卫会直接让进程启动失败。
+  SECRET_KEY: ${SECRET_KEY:-dev-secret-key-change-in-production}
+  APP_ENV: ${APP_ENV:-development}
   REGION: na
   DEFAULT_CURRENCY: USD
   DEBUG: "true"

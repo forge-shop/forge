@@ -2,6 +2,14 @@ from functools import lru_cache
 
 from pydantic_settings import BaseSettings
 
+# 仓库内置的弱默认密钥：仅限本地开发使用。生产环境使用该值会被启动守卫拒绝
+# （见 ``Settings.verify_secret_key``）。JWT 签名与系统配置密文密钥均由该值派生。
+DEFAULT_INSECURE_SECRET_KEY = "dev-secret-key-change-in-production"
+# SECRET_KEY 最小长度：HS256 签名密钥过短可被离线暴力破解。
+MIN_SECRET_KEY_LENGTH = 32
+# 视为生产环境的 app_env 取值（大小写不敏感）。
+PRODUCTION_ENV_ALIASES = frozenset({"production", "prod", "live"})
+
 
 class Settings(BaseSettings):
     # Database
@@ -11,7 +19,10 @@ class Settings(BaseSettings):
     redis_url: str = "redis://:redispass@localhost:6380/0"
 
     # App
-    secret_key: str = "dev-secret-key-change-in-production"
+    # 运行环境：development / staging / production。production 时 SECRET_KEY 必须由环境变量注入，
+    # 否则启动守卫会让进程启动失败（见 verify_secret_key）。
+    app_env: str = "development"
+    secret_key: str = DEFAULT_INSECURE_SECRET_KEY
     debug: bool = True
     region: str = "na"
     default_currency: str = "USD"
@@ -46,6 +57,35 @@ class Settings(BaseSettings):
     # JWT
     access_token_expire_minutes: int = 30
     refresh_token_expire_days: int = 7
+
+    @property
+    def is_production(self) -> bool:
+        """当前是否运行在生产环境。"""
+        return self.app_env.strip().lower() in PRODUCTION_ENV_ALIASES
+
+    def verify_secret_key(self) -> list[str]:
+        """校验 SECRET_KEY 强度，返回问题清单（空列表表示合格）。
+
+        生产环境存在问题时直接抛 ``RuntimeError``，让进程启动失败（fail fast），
+        避免带着可公开推导的默认密钥上线；非生产环境只返回问题清单，
+        由调用方决定是否告警，不阻断本地开发。
+        """
+        value = self.secret_key.strip()
+        problems: list[str] = []
+        if not value:
+            problems.append("SECRET_KEY 为空")
+        elif value == DEFAULT_INSECURE_SECRET_KEY:
+            problems.append("SECRET_KEY 仍为仓库内置默认值")
+        if len(value) < MIN_SECRET_KEY_LENGTH:
+            problems.append(f"SECRET_KEY 长度 {len(value)} < {MIN_SECRET_KEY_LENGTH}")
+        if problems and self.is_production:
+            raise RuntimeError(
+                "生产环境 SECRET_KEY 校验失败：" + "；".join(problems) + "。"
+                f"请通过环境变量 SECRET_KEY 注入 ≥{MIN_SECRET_KEY_LENGTH} 字符随机值"
+                "（例如 openssl rand -hex 32）。注意 JWT 签名与系统配置密文密钥均由该值派生，"
+                "轮换后既有密文需在后台重新填写。"
+            )
+        return problems
 
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "case_sensitive": False}
 
