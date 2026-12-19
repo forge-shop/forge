@@ -41,6 +41,13 @@
 
 **2026-12-19 证据**：`backend/src/forge/main/config.py:14` 默认值仍为 `dev-secret-key-change-in-production`；全后端无生产环境校验或启动守卫。
 
+**2026-12-19 已关闭（提交 `810ea86`）**：
+
+- `config.py` 新增 `DEFAULT_INSECURE_SECRET_KEY`、`MIN_SECRET_KEY_LENGTH = 32`、`PRODUCTION_ENV_ALIASES`、`app_env`、`is_production`、`verify_secret_key()`；生产环境遇空值 / 仓库默认值 / 长度 < 32 一律抛 `RuntimeError`，并给出 `openssl rand -hex 32` 注入指引。
+- `application.py` 的 `lifespan()` startup 首行调用守卫，非生产环境只记 `warning` 不阻断（实测开发环境启动日志：`SECRET_KEY 弱配置（app_env=development）：SECRET_KEY 仍为仓库内置默认值`，随后 `Application startup complete.`）。
+- 修复部署链路键名不一致：`docker/docker-compose.yml` 与 `k8s/templates/secrets.yaml` 的 `JWT_SECRET_KEY` 改为后端实际读取的 `SECRET_KEY`；`k8s/templates/configmap.yaml` / `values.yaml` 补 `APP_ENV`（集群默认 `production`）。
+- 单测 `backend/tests/unit/main/test_secret_key_guard.py` 16 例通过；容器内 `APP_ENV=production` 实测抛 `RuntimeError`。
+
 ---
 
 ## P1 — 建议上线前完成
@@ -79,6 +86,13 @@
 **要求**：Ingress / 网关层叠加同等策略（如 `limit_req` / Traefik RateLimit 中间件），后端限流保留为纵深防御；需全局精确计数时再引入 Redis。
 
 **2026-12-19 证据**：`gateway/nginx.conf` 中 `limit_req` / `limit_conn` 计数为 0；现有进程内 `SlidingWindowLimiter` 位于 `api/v1/auth.py:26`（登录 5/60s）、`:27`（注册 3/60s）、`api/admin/v1/auth.py:24`（5/60s）。
+
+**2026-12-19 已关闭（提交 `810ea86`）**：
+
+- `gateway/nginx.conf` 新增 `limit_req_zone ... zone=forge_auth:10m rate=6r/m`、`zone=forge_api:10m rate=30r/s`、`limit_conn_zone ... zone=forge_conn:10m`。
+- 精确 location 收紧认证端点：`/api/v1/auth/login`、`/api/v1/auth/register`、`/api/admin/v1/auth/login` 各 `limit_req zone=forge_auth burst=5 nodelay` + `limit_conn forge_conn 20`；通用 `^~ /api` 为 `forge_api burst=60 nodelay` + `limit_conn 50`。
+- `limit_req_status` / `limit_conn_status` 统一 429，`error_page 429 = @rate_limited` 输出与后端 `ErrorCode.RATE_LIMITED` 同构 JSON 并带 `Retry-After: 60`（nginx 默认 503 + HTML 会破坏前端契约）。
+- 实测：`nginx -t` 通过；连续请求登录 8 次状态码 `401 401 401 401 401 429 429 429`；同时 `products=200`、`/admin/=200` 未受影响。后端进程内限流保留为纵深防御。
 
 ---
 

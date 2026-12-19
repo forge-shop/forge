@@ -1,6 +1,6 @@
 # Forge 架构重构方案一：统一网关（Admin + C 端同域）
 
-> 状态核实（2026-12-19）：以下反向代理网关方案已实现（`gateway/nginx.conf` 存在并作为 compose 唯一对外入口，含图片防盗链 referer 校验；`admin/nginx.conf` 为管理端静态服务），原"设计文档（待实现）"状态已过期，本文档转为历史记录。方案中的**网关层限流**（`limit_req` / `limit_conn`）仍未实现，`gateway/nginx.conf` 计数为 0，该项已登记到 `docs/TODO-MASTER.md`。
+> 状态核实（2026-12-19）：以下反向代理网关方案已实现（`gateway/nginx.conf` 存在并作为 compose 唯一对外入口，含图片防盗链 referer 校验；`admin/nginx.conf` 为管理端静态服务），原"设计文档（待实现）"状态已过期，本文档转为历史记录。方案中的**网关层限流**已于 `810ea86` 落地（`limit_req_zone forge_auth 6r/m` / `forge_api 30r/s`、`limit_conn_zone forge_conn`，认证端点精确 location 收紧，拒绝统一 429 + JSON），细则见 `docs/AUTH-SECURITY-TODO.md` §P1-4 与 `docs/TODO-MASTER.md` TM-07。
 > 关联分支：`feature/nginx-gateway`
 > 实现方：由其他 Agent 按本文档落地
 

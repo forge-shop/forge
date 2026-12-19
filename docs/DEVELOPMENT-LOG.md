@@ -406,3 +406,13 @@ PROCURING → PROCURE_FAILED (采购失败)
 - 验证：pytest 159 passed（tests/unit/application）、ruff check 通过、ruff format 136 files；mypy 对改动文件无报错（容器内仅剩缺 types-python-jose / passlib stub 的环境噪音）；backend 镜像 --no-cache 重建后容器 healthy，GET /api/v1/orders/payment-channels 200，Admin 侧 load_channel_states 顺序 stripe/paypal/mock，test_channel mock 通过、stripe 未配置提示明确
 - 效果：新增支付通道只需写一个适配器文件（spec + probe + 业务方法），Admin 表单、启停校验、C 端付款方式可用性自动生效
 - 分支：refactor/payment-spec-registry，从已合并 PR #115 的 dev（8e8c87b）拉出
+
+## 2026-12-19 安全加固批次：SECRET_KEY 生产启动守卫 + 网关层限流（TM-01 / TM-07）
+
+- 分支：`fix/security-secret-guard-gateway-limit`，从 `dev` 基线 `3f3711d` 拉出；本批次两个提交：`dcab2c3`（§26 规则与待办文档基线）、`810ea86`（功能实现）
+- TM-01 `SECRET_KEY` 守卫：`backend/src/forge/main/config.py` 新增 `DEFAULT_INSECURE_SECRET_KEY` / `MIN_SECRET_KEY_LENGTH=32` / `PRODUCTION_ENV_ALIASES` / `app_env` / `is_production` / `verify_secret_key()`；`application.py` 的 `lifespan()` startup 首行调用守卫，生产弱密钥抛 `RuntimeError` 阻断启动，非生产仅 `warning`
+- 部署链路修正：`docker/docker-compose.yml`、`k8s/templates/secrets.yaml` 的 `JWT_SECRET_KEY` 改为后端实际读取的 `SECRET_KEY`（原键名不会被读取，等同未注入）；`k8s/templates/configmap.yaml`、`k8s/values.yaml` 补 `APP_ENV`，集群默认 `production`
+- TM-07 网关限流：`gateway/nginx.conf` 新增 `limit_req_zone forge_auth 6r/m`、`forge_api 30r/s`、`limit_conn_zone forge_conn`；`/api/v1/auth/login`、`/api/v1/auth/register`、`/api/admin/v1/auth/login` 用精确 location 收紧（`burst=5 nodelay` + `limit_conn 20`），通用 `^~ /api` 为 `burst=60 nodelay` + `limit_conn 50`；`limit_req_status` / `limit_conn_status` 统一 429，`error_page 429 = @rate_limited` 返回与后端 `ErrorCode.RATE_LIMITED` 同构 JSON + `Retry-After: 60`
+- 验证：单测 `backend/tests/unit/main/test_secret_key_guard.py` 16 passed；`ruff check` 对改动文件 All checks passed；`mypy` 对 `config.py` 无问题；`nginx -t` 通过；`podman-compose build --no-cache backend` + `up -d --force-recreate backend gateway` 后全部容器 healthy
+- 端到端：开发环境启动日志出现 `SECRET_KEY 弱配置（app_env=development）` 告警后正常 `Application startup complete.`；容器内 `APP_ENV=production` 实测抛 `RuntimeError`；连续 8 次错误登录状态码 `401×5 → 429×3`，第 6 次起返回 `{"code":"RATE_LIMITED",...}` 且带 `Retry-After: 60`；`/api/v1/products` 200、`/admin/` 200 未受影响
+- 遗留：后端进程内 `SlidingWindowLimiter` 保留为纵深防御，多副本全局精确计数需后续引入 Redis（未立项）；本次无 API 契约变更，`docs/API-REFERENCE.md` 无需更新

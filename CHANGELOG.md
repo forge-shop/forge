@@ -13,9 +13,15 @@
 - `GET /api/v1/auth/me` 返回 `role`，前端不再将角色硬编码为空串
 - C 端 Cookie 增加 `secure` 标记（生产 HTTPS 环境生效）
 
+**密钥守卫与网关限流（TM-01 / TM-07，提交 `810ea86`）**
+- `SECRET_KEY` 生产启动守卫：`backend/src/forge/main/config.py` 新增 `app_env` / `is_production` / `verify_secret_key()`，生产环境遇空值、仓库默认值或长度 < 32 直接抛 `RuntimeError` 并提示 `openssl rand -hex 32`；`application.py` 的 `lifespan()` startup 首行调用，非生产仅告警
+- 网关层限流：`gateway/nginx.conf` 新增 `forge_auth`（6r/m）、`forge_api`（30r/s）两档 `limit_req` 与 `forge_conn` 单 IP 并发限制；登录、注册、后台登录使用精确 location 收紧；拒绝统一 429 + 与后端 `RATE_LIMITED` 同构 JSON + `Retry-After: 60`
+- 新增单测 `backend/tests/unit/main/test_secret_key_guard.py`（16 例：强密钥放行、默认/空/短密钥拒绝、`APP_ENV` 别名、非生产仅告警）
+
 ### 变更
 
 **GitOps 发布基线**
+- 部署环境变量键名修正：`docker/docker-compose.yml`、`k8s/templates/secrets.yaml` 由 `JWT_SECRET_KEY` 改为后端实际读取的 `SECRET_KEY`（原键名不会被子进程读取，等同未注入）；`k8s/templates/configmap.yaml`、`k8s/values.yaml` 新增 `APP_ENV`，集群默认 `production`，未注入强密钥时启动失败
 - chart 版本升至 `0.1.1`，默认镜像仓库切换为 `registry.mayflai.dpdns.org/forge`，并在 values 中标注镜像 tag 不可变约束（`sha-<7>` 或 `vX.Y.Z`）
 - 修复 `k8s/templates/ingress/ingress.yaml` 中 `hosts[0]` 非法索引导致的渲染失败
 - 修复 admin 与 portal-web deployment 模板中 `toYaml(index)` 缺括号导致的渲染失败
