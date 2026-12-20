@@ -496,6 +496,7 @@ class StripeChannel(PaymentChannel):
         return WebhookEvent(
             channel=self.channel,
             event_type=event_type,
+            event_id=str(body.get("id") or "") or None,
             session_id=session_id or None,
             transaction_id=str(transaction_id) if transaction_id else None,
             amount=amount,
