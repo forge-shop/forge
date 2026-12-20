@@ -18,6 +18,12 @@
 - 网关层限流：`gateway/nginx.conf` 新增 `forge_auth`（6r/m）、`forge_api`（30r/s）两档 `limit_req` 与 `forge_conn` 单 IP 并发限制；登录、注册、后台登录使用精确 location 收紧；拒绝统一 429 + 与后端 `RATE_LIMITED` 同构 JSON + `Retry-After: 60`
 - 新增单测 `backend/tests/unit/main/test_secret_key_guard.py`（16 例：强密钥放行、默认/空/短密钥拒绝、`APP_ENV` 别名、非生产仅告警）
 
+**支付 Webhook 事件幂等（TM-03）**
+- 新增事件台账表 `payment_webhook_events`（migration `0056_payment_webhook_events`）：`(channel, event_id)` 唯一约束，记录 `status`（`processing` / `processed` / `failed`）、`attempts`、`payload_hash`、`order_id`、`last_error`，并建 `(status, received_at)`、`order_id` 索引
+- 新增 `backend/src/forge/application/services/payment_webhook_idempotency.py`：`claim_event()` 用 PostgreSQL `INSERT … ON CONFLICT (channel, event_id) DO UPDATE … WHERE status='failed' OR (status='processing' AND received_at < now()-5min) RETURNING id` 原子认领，`mark_processed()` / `mark_failed()` 维护终态，`payload_fingerprint()` / `event_key()` 为无事件 ID 的渠道提供 SHA-256 兜底键
+- `backend/src/forge/api/v1/webhooks.py` 改为验签 → 认领并提交 → 执行业务 → 标记终态；重复投递在认领阶段短路返回 `duplicate=true`，业务异常时回滚业务变更后落 `failed` 并对外抛错，让渠道按自身策略重投
+- `WebhookEvent` 新增 `event_id` 字段，Stripe（`body.id` / `evt_…`）与 PayPal（`body.id`）渠道适配器回填，`handle_webhook` 签名与既有调用方保持兼容
+
 ### 变更
 
 **GitOps 发布基线**
@@ -42,6 +48,7 @@
 ### 测试
 
 - 新增 `backend/tests/unit/api/test_auth_rate_limit.py` 覆盖滑动窗口、失败锁定与 429 行为；`tests/conftest.py` 增加限流状态自动隔离
+- 新增 `backend/tests/unit/application/test_payment_webhook_idempotency.py`（10 例）：指纹稳定性、事件键兜底与截断、`ON CONFLICT … RETURNING` SQL 形态、重复投递短路、`processed`/`failed` 状态迁移、Stripe 事件 ID 提取与路由编排异常路径
 
 ### 修复
 

@@ -95,7 +95,34 @@ cd D:\codeRepo\forge\backend; uv run pytest tests/unit/application/test_payment_
 
 | 项 | 现状 | 计划 |
 | --- | --- | --- |
-| 凭证 | `docker/.env` 未填，渠道对 C 端隐藏 | 用户提供 sk/whsec 后填入并重启 backend |
-| 币种 | 全链路仍按站点默认币种下单 | 多币种汇率落单（P0 第 3 项） |
-| 税费 | Stripe 会话未带 `tax_amount` | 税费引擎（P0 第 2 项）接入后补 |
-| 幂等 | webhook 未做事件去重表 | 优惠码核销同批做事件处理表 |
+| 凭证 | `docker/.env` 未填，渠道对 C 端隐藏 | 用户提供 sk/whsec 后填入并重启 backend；沙盒验证能力边界见 §8 |
+| 币种 | 全链路仍按站点默认币种下单 | 多币种汇率落单（TM-04，需先定汇率来源与快照表） |
+| 税费 | Stripe 会话未带 `tax_amount` / `automatic_tax` | 税费引擎（TM-02）接入后补；Stripe Tax sandbox 需单配 registration |
+| 幂等 | **已实现事件级去重表（TM-03，migration `0056_payment_webhook_events`）** | 见 §8.1；优惠码核销后续复用同一台账范式 |
+
+## 8. Webhook 幂等实现（TM-03）
+
+### 8.1 设计
+
+- 台账表 `payment_webhook_events`，唯一键 `(channel, event_id)`；字段：`status`（`processing` / `processed` / `failed`）、`attempts`、`payload_hash`、`order_id`、`received_at`、`processed_at`、`last_error`。
+- 处理链路：验签 → `claim_event()` 原子认领并提交 → `_apply_event()` 执行业务 → `mark_processed()` / `mark_failed()`。
+- 认领条件：新事件直接插入；`failed` 事件允许重投重试（`attempts+1`）；`processing` 超过 5 分钟视为陈旧可被重新认领（防进程崩溃卡死）；`processed` 与新鲜 `processing` 一律判定重复。
+- 并发安全：依赖 PostgreSQL `INSERT … ON CONFLICT (channel, event_id) DO UPDATE … WHERE … RETURNING id`，参考行决定是否拿到认领权，多副本并发重投只有一个能通过。
+- 无事件 ID 的渠道用请求体 SHA-256 兜底（`event_key()` → `sha256:<hash>`），并截断至 191 字符。
+
+### 8.2 代码位置
+
+- `backend/src/forge/application/services/payment_webhook_idempotency.py`：`claim_event` / `mark_processed` / `mark_failed` / `payload_fingerprint` / `event_key`
+- `backend/src/forge/api/v1/webhooks.py`：路由编排（认领短路、异常落 `failed` 后重抛）
+- `backend/src/forge/infrastructure/persistence/models.py`：`ORMPaymentWebhookEvent`
+- `backend/migrations/versions/0056_payment_webhook_events.py`
+- `backend/tests/unit/application/test_payment_webhook_idempotency.py`（10 例）
+
+### 8.3 沙盒验证能力边界
+
+| 事项 | 能否用 Stripe 沙盒验证 | 前提 |
+| --- | --- | --- |
+| TM-03 幂等 | 部分可以：代码级（单测）+ DB 级（真实 PostgreSQL 认领状态机）已验；真机 HTTP 重投递验证需要凭证 | `STRIPE_SECRET_KEY=sk_test_…`、`STRIPE_WEBHOOK_SECRET=whsec_…`（`stripe listen` 可生成）、`FORGE_PAYMENT_ENABLED_CHANNELS` 含 `stripe` |
+| TM-02 税费 | 可以，但需额外配置 Stripe Tax sandbox registration（test mode ≠ Tax sandbox） | 同上凭证 + Tax sandbox registration |
+| TM-04 多币种 | 部分可以：Stripe 多币种 Checkout / 汇率展示可在 sandbox 验证；但汇率来源、换算口径、快照落库属本地业务设计 | 需先定汇率 provider（如 ECB / 自建汇率表） |
+
