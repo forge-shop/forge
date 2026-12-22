@@ -108,6 +108,9 @@ class WebhookEvent:
 
     channel: str
     event_type: str  # payment.captured | payment.refunded | payment.denied | ...
+    # 渠道侧事件唯一 ID（Stripe: evt_xxx / PayPal: WH-xxx）；渠道无事件 ID 时留空，
+    # 上层退化为按请求体指纹去重（见 payment_webhook_idempotency）。
+    event_id: str | None = None
     session_id: str | None = None
     transaction_id: str | None = None
     amount: Decimal | None = None

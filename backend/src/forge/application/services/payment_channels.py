@@ -352,6 +352,7 @@ class PayPalChannel(PaymentChannel):
         return WebhookEvent(
             channel=self.channel,
             event_type=event_type,
+            event_id=str(body.get("id") or "") or None,
             session_id=session_id,
             transaction_id=str(resource.get("id") or ""),
             amount=Decimal(str(amount_value)) if amount_value is not None else None,

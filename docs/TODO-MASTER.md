@@ -27,7 +27,7 @@ AIGC:
 |---|---|---|---|---|---|---|
 | TM-01 | `SECRET_KEY` 生产环境强制注入 + 「使用默认密钥则启动失败」启动守卫 | P0 | 后端安全 / 配置 | **已完成（`810ea86`）** | `backend/src/forge/main/config.py` 新增 `verify_secret_key()`（生产环境空值 / 默认值 / 长度 <32 抛 `RuntimeError`）、`application.py` lifespan startup 首行调用；`docker/docker-compose.yml` 与 `k8s/templates/secrets.yaml` 由 `JWT_SECRET_KEY` 改为 `SECRET_KEY` 并补 `APP_ENV`；单测 `backend/tests/unit/main/test_secret_key_guard.py` 16 例通过 | `docs/AUTH-SECURITY-TODO.md` §P0-1 |
 | TM-02 | Stripe 会话携带税费（`tax_amount` / `automatic_tax`） | P0 | 支付 / 税费 | 未实现 | `backend/src/forge/application/services/payment_stripe.py` 无 `tax_amount` / `automatic_tax` 命中；`docs/payment-stripe-integration.md` §7「税费」 | `docs/payment-stripe-integration.md` §7 |
-| TM-03 | 支付 webhook 事件幂等（事件去重表） | P0 | 支付 / 幂等 | 未实现 | 数据库无 webhook 事件幂等表；`backend/src/forge/application/services/payment_gateway.py:241` 注明 confirm 幂等仅内存 | `docs/payment-stripe-integration.md` §7 |
+| TM-03 | 支付 webhook 事件幂等（事件去重表） | P0 | 支付 / 幂等 | **已实现（待老板验证后合并 `fix/payment-webhook-idempotency`）** | 新增表 `payment_webhook_events`（migration `0056_payment_webhook_events`，唯一约束 `(channel, event_id)`）；`application/services/payment_webhook_idempotency.py` 实现 `claim_event`（`INSERT … ON CONFLICT DO UPDATE … RETURNING` 原子认领）、`mark_processed`、`mark_failed`、`payload_fingerprint` / `event_key`；`api/v1/webhooks.py` 验签后先认领并提交，重复投递返回 `duplicate=true`；`payment_gateway.py` 的 `WebhookEvent` 新增 `event_id`，Stripe / PayPal 渠道回填 `body.id`；DB 级实测首次认领 / 重复短路 / 终态不再认领 / failed 重投重试 全部符合预期 | `docs/payment-stripe-integration.md` §7 |
 | TM-04 | 多币种汇率落单（下单按汇率换算 + 落库汇率快照） | P0 | 定价 / 支付 | 未实现 | `backend/src/forge/api/v1/cart.py:37` `CURRENCY="USD"` 硬编码；全仓无 `exchange_rate` / `exchangeRate` | `docs/payment-stripe-integration.md` §7 |
 | TM-05 | Token refresh 机制（短效 access + 长效 refresh + 轮换） | P1 | 认证 / 会话 | 未开始 | `backend/src/forge/main/config.py:48` 存在 `refresh_token_expire_days` 但全仓无任何使用点，无 refresh 端点；`refresh` 仅出现在物流供应商凭证逻辑 | `docs/AUTH-SECURITY-TODO.md` §P1-3 |
 | TM-06 | Cookie `httpOnly`（后端 `Set-Cookie` 或 BFF 代理方案） | P1 | 认证 / XSS 防护 | 未开始 | 全后端无 `set_cookie` 调用，`forge_token` 仍由前端写入 | `docs/AUTH-SECURITY-TODO.md` §P1-2 |
@@ -48,7 +48,7 @@ AIGC:
 ## 附：外部前提 / 阻塞项（非代码，需老板提供或决策）
 | 编号 | 事项 | 现状 | 影响 |
 |---|---|---|---|
-| BL-01 | Stripe 生产/测试凭证（`sk_test_`/`sk_live_`、`whsec_`） | `docker/.env` 中 `STRIPE_SECRET_KEY`、`STRIPE_WEBHOOK_SECRET` 为空，`FORGE_PAYMENT_ENABLED_CHANNELS=paypal,mock`（stripe 未启用） | Stripe 渠道对 C 端保持关闭，TM-02/TM-03 实现后仍无法真机验证 |
+| BL-01 | Stripe 生产/测试凭证（`sk_test_`/`sk_live_`、`whsec_`） | `docker/.env` 中 `STRIPE_SECRET_KEY`、`STRIPE_WEBHOOK_SECRET` 为空，`FORGE_PAYMENT_ENABLED_CHANNELS=paypal,mock`（stripe 未启用） | Stripe 渠道对 C 端保持关闭。TM-03 已完成代码级 + DB 级验证，真机重投递验证需补 `sk_test_` / `whsec_` 并把 `stripe` 加入启用渠道；TM-02 另需 Stripe Tax sandbox registration |
 | BL-02 | PayPal Webhook ID | `docker/.env` 中 `PAYPAL_WEBHOOK_ID` 为空（`PAYPAL_MODE=sandbox`，client id/secret 已配置） | PayPal 异步通知无法验签，仅能靠前端回跳确认 |
 
 ## 附：待老板拍板的决策项（不属实现待办）

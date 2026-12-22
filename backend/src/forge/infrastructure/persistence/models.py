@@ -1297,3 +1297,41 @@ class ORMAIHandoffRequest(Base):
             "note": self.note,
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }
+
+
+class ORMPaymentWebhookEvent(Base):
+    """支付渠道 Webhook 事件台账（TM-03 事件级幂等）。
+
+    以 (channel, event_id) 唯一约束在数据库层去重：同一事件无论被渠道重投多少次，
+    只有第一次能"认领"成功并驱动订单状态，其余全部走幂等短路。
+    """
+
+    __tablename__ = "payment_webhook_events"
+    __table_args__ = (UniqueConstraint("channel", "event_id", name="uq_payment_webhook_events_channel_event"),)
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default="gen_random_uuid()")
+    channel = Column(String(32), nullable=False)
+    event_id = Column(String(191), nullable=False)
+    event_type = Column(String(64), nullable=False)
+    status = Column(String(16), nullable=False, default="processing", server_default="processing")
+    payload_hash = Column(String(64), nullable=False)
+    order_id = Column(UUID(as_uuid=True), nullable=True)
+    attempts = Column(Integer, nullable=False, default=1, server_default="1")
+    received_at = Column(DateTime(timezone=False), nullable=False, server_default="now()")
+    processed_at = Column(DateTime(timezone=False), nullable=True)
+    last_error = Column(String(500), nullable=True)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": str(self.id),
+            "channel": self.channel,
+            "event_id": self.event_id,
+            "event_type": self.event_type,
+            "status": self.status,
+            "payload_hash": self.payload_hash,
+            "order_id": str(self.order_id) if self.order_id else None,
+            "attempts": int(self.attempts or 0),
+            "received_at": self.received_at.isoformat() if self.received_at else None,
+            "processed_at": self.processed_at.isoformat() if self.processed_at else None,
+            "last_error": self.last_error,
+        }

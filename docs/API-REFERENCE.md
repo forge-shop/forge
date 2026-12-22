@@ -774,6 +774,19 @@ X-Signature: <stripe-signature>
 - `invoice.paid` → 订阅付款成功
 - `charge.refunded` → 退款
 
+**幂等语义（TM-03）**：验签通过后按 `(channel, event_id)` 在 `payment_webhook_events` 原子认领，认领失败（重复投递 / 正在处理 / 已终态）直接返回 200 且 `duplicate=true`，不重复执行业务副作用；`failed` 状态允许渠道重投重试，`processing` 超过 5 分钟视为陈旧可被重新认领。
+
+**响应体**:
+```json
+{
+  "received": "true",
+  "duplicate": "false"
+}
+```
+
+- `duplicate=true`：该事件此前已处理或正在处理，本次未执行业务逻辑
+- 验签失败或渠道未配置（如 `STRIPE_WEBHOOK_SECRET` 为空）返回 4xx/502，且不写入台账
+
 ---
 
 ## 9. 错误响应格式
