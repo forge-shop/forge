@@ -85,6 +85,9 @@ _safe_include("payment_config", prefix="/payment-config", tags=["Admin - Payment
 # Tax Config（税率表 + 价内含税 + 计税预览，运行期生效）
 _safe_include("tax_config", prefix="/tax-config", tags=["Admin - Tax Config"])
 
+# Currency Rates（多币种汇率台账 + 默认结算币种，运行期生效 · TM-04）
+_safe_include("currency_rates", prefix="/currency-rates", tags=["Admin - Currency Rates"])
+
 # Users
 _safe_include("users", prefix="/users", tags=["Admin - Users"])
 

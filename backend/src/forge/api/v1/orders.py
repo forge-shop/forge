@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from forge.api.errors import APIError, ErrorCode
 from forge.api.v1.auth import get_current_user
-from forge.application.services import payment_config_service
+from forge.application.services import currency_service, payment_config_service
 from forge.application.services.payment_gateway import get_payment_gateway, get_payment_registry
 from forge.infrastructure.persistence.models import ORMOrder, ORMShipment
 from forge.infrastructure.persistence.repositories.order_repo import (
@@ -75,6 +75,8 @@ class OrderCreate(BaseModel):
     items: list[OrderCreateItem] = Field(min_length=1)
     shipping_address: dict[str, Any] | None = None
     payment_method: str | None = Field(default=None, max_length=50)
+    # 结算币种（ISO-3）；缺省取站点默认结算币种，明细价格按该币种落库并固化汇率快照
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
 
 
 class OrderCancel(BaseModel):
@@ -313,6 +315,7 @@ async def create_order(
         payload.shipping_address,
         payment_method=payload.payment_method,
         free_shipping_threshold=free_shipping_threshold,
+        currency=payload.currency,
     )
     await db.commit()
     await db.refresh(order, attribute_names=["items"])
@@ -406,7 +409,7 @@ async def pay_order(
     intent = await gateway.create_payment_intent(
         cast(str, order.order_number),
         cast(Any, order.total),
-        cast(str, order.currency or "USD"),
+        cast(str, order.currency or currency_service.base_currency()),
         method,
     )
     card = payload.card.model_dump(exclude_none=True) if payload.card else None
@@ -453,7 +456,7 @@ async def create_payment_session(
     session = await channel.create_session(
         cast(str, order.order_number),
         cast(Any, order.total),
-        cast(str, order.currency or "USD"),
+        cast(str, order.currency or currency_service.base_currency()),
         return_url=payload.return_url,
         cancel_url=payload.cancel_url,
         method=payload.method,

@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from forge.api.errors import APIError, ErrorCode
 from forge.api.v1.auth import get_current_user
-from forge.application.services import tax_service
+from forge.application.services import currency_service, tax_service
 from forge.infrastructure.persistence.models import ORMCartItem, ORMProduct
 from forge.infrastructure.persistence.repositories.cart_repo import SQLAlchemyCartRepository
 from forge.infrastructure.persistence.repositories.product_repo import SQLAlchemyProductRepository
@@ -34,7 +34,6 @@ router = APIRouter(prefix="/cart", tags=["C-end Cart"])
 
 FREE_SHIPPING_THRESHOLD = 50  # 保留常量仅作类型引用/文档，实际值由 get_free_shipping_threshold 读取（app_settings）
 FLAT_SHIPPING = 5
-CURRENCY = "USD"
 MAX_QUANTITY = 999
 
 
@@ -88,15 +87,29 @@ def _product_image(product: ORMProduct) -> str | None:
     return str(first)
 
 
-def _cart_item_dict(item: ORMCartItem) -> dict[str, Any]:
+def _cart_item_dict(
+    item: ORMCartItem,
+    snapshot: currency_service.RateSnapshot | None = None,
+) -> dict[str, Any]:
+    """购物车行结构。``snapshot`` 为空时按定价基准币种原样返回。"""
+    base_price = Decimal(str(item.price))
+    quantity = int(item.quantity)
+    base_subtotal = base_price * quantity
+    if snapshot is None:
+        price, subtotal = base_price, base_subtotal
+    else:
+        price = currency_service.convert_amount(base_price, snapshot)
+        subtotal = currency_service.convert_amount(base_subtotal, snapshot)
     return {
         "id": str(item.id),
         "product_id": int(item.product_id),
         "name": item.name,
-        "price": float(item.price),
-        "quantity": item.quantity,
+        "price": float(price),
+        "quantity": quantity,
         "image": item.image,
-        "subtotal": round(float(item.price) * int(item.quantity), 2),
+        "subtotal": float(subtotal),
+        "base_price": float(base_price),
+        "base_subtotal": float(base_subtotal),
     }
 
 
@@ -116,15 +129,19 @@ async def _cart_summary(
     *,
     country: str | None = None,
     region: str | None = None,
+    currency: str | None = None,
 ) -> dict[str, Any]:
-    subtotal = round(sum(float(i.price) * int(i.quantity) for i in items), 2)
-    shipping_cost = (
-        0.0
-        if free_shipping_threshold is not None
-        and free_shipping_threshold > 0
-        and subtotal > float(free_shipping_threshold)
-        else float(FLAT_SHIPPING)
-    )
+    """购物车金额汇总（多币种）。
+
+    口径：**先按定价基准币种计算，再逐项换算到结算币种**——运费阈值、税率表、
+    商品价格都锚定基准币种，换算只发生在展示层；总额由换算后的分项相加得出，
+    保证明细可加总一致。
+    """
+    settlement_currency, snapshot, rate_missing = await currency_service.resolve_settlement_lenient(db, currency)
+    base_subtotal = sum((Decimal(str(i.price)) * Decimal(int(i.quantity)) for i in items), Decimal("0"))
+    threshold = Decimal(str(free_shipping_threshold)) if free_shipping_threshold is not None else None
+    free_shipping = threshold is not None and threshold > 0 and base_subtotal > threshold
+    base_shipping = Decimal("0") if free_shipping else Decimal(str(FLAT_SHIPPING))
     # 税费按辖区（国家/州省）+ 商品类目命中静态税率表；下单时以收货地址再精算并落快照
     categories = await _product_categories(db, items)
     tax_lines = [(categories.get(int(i.product_id)), Decimal(str(i.price)) * Decimal(int(i.quantity))) for i in items]
@@ -133,22 +150,33 @@ async def _cart_summary(
         country=country,
         region=region,
         lines=tax_lines,
-        shipping=Decimal(str(shipping_cost)),
+        shipping=base_shipping,
     )
-    tax_amount = float(tax_result.tax_amount)
-    total = round(subtotal + shipping_cost if tax_result.inclusive else subtotal + shipping_cost + tax_amount, 2)
+    base_tax = Decimal(str(tax_result.tax_amount))
+    subtotal = currency_service.convert_amount(base_subtotal, snapshot)
+    shipping_cost = currency_service.convert_amount(base_shipping, snapshot)
+    tax_amount = currency_service.convert_amount(base_tax, snapshot)
+    total = subtotal + shipping_cost if tax_result.inclusive else subtotal + shipping_cost + tax_amount
+    total = currency_service.quantize_amount(total, settlement_currency)
     return {
-        "items": [_cart_item_dict(i) for i in items],
-        "subtotal": subtotal,
-        "shipping_cost": shipping_cost,
-        "tax": tax_amount,
+        "items": [_cart_item_dict(i, snapshot) for i in items],
+        "subtotal": float(subtotal),
+        "shipping_cost": float(shipping_cost),
+        "tax": float(tax_amount),
         "tax_rate": float(tax_result.rate),
         "tax_name": tax_result.name,
         "tax_label": tax_result.label,
         "tax_jurisdiction": tax_result.jurisdiction,
         "tax_inclusive": tax_result.inclusive,
-        "total": total,
-        "currency": CURRENCY,
+        "total": float(total),
+        "currency": settlement_currency,
+        "base_currency": snapshot.base,
+        "exchange_rate": float(snapshot.rate),
+        "exchange_rate_source": snapshot.source,
+        "exchange_rate_missing": rate_missing,
+        "base_subtotal": float(base_subtotal),
+        "base_shipping_cost": float(base_shipping),
+        "base_tax": float(base_tax),
         "item_count": sum(int(i.quantity) for i in items),
     }
 
@@ -162,14 +190,15 @@ async def _cart_summary(
 async def get_cart(
     country: str | None = Query(default=None, max_length=2, description="收货国家 ISO-2，用于计税"),
     region: str | None = Query(default=None, max_length=50, description="州/省代码，用于计税"),
+    currency: str | None = Query(default=None, max_length=3, description="结算币种 ISO-3，缺省取站点默认"),
     user_claims: dict[str, object] = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """当前用户购物车内容与金额汇总（含按辖区计算的税费）。"""
+    """当前用户购物车内容与金额汇总（含按辖区计算的税费，按结算币种换算）。"""
     owner_id = await _current_owner_id(user_claims, db)
     items = await SQLAlchemyCartRepository.list_by_user(db, owner_id)
     free_shipping_threshold = await get_free_shipping_threshold(db)
-    return await _cart_summary(db, items, free_shipping_threshold, country=country, region=region)
+    return await _cart_summary(db, items, free_shipping_threshold, country=country, region=region, currency=currency)
 
 
 @router.post("/items")
