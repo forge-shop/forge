@@ -309,7 +309,7 @@ async def delete_rate(db: AsyncSession, quote_currency: str, base: str | None = 
     quote_code = normalize_currency(quote_currency)
     if quote_code == await get_default_currency(db):
         raise APIError(
-            ErrorCode.CONFLICT_ERROR,
+            ErrorCode.CONFLICT,
             message=f"Currency '{quote_code}' is the site default currency and cannot be removed.",
         )
     row = (
