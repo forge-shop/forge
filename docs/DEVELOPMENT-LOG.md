@@ -444,3 +444,17 @@ PROCURING → PROCURE_FAILED (采购失败)
 - HTTP 探针：`GET /health` 200；未带签名的 `POST /api/v1/webhooks/stripe` 返回 502 `PAYMENT_GATEWAY_ERROR: STRIPE_WEBHOOK_SECRET is not configured.`，验签前置且未写入台账，符合预期（受 BL-01 约束，真机 webhook 重投递验证待凭证）
 - 文档同步：`CHANGELOG.md`、`docs/TODO-MASTER.md`（TM-03 状态 + BL-01 影响）、`docs/API-REFERENCE.md` §8.1（`duplicate` 字段与幂等语义）、`docs/payment-stripe-integration.md` §7/§8（实现说明与沙盒验证边界）
 - TM-03 HTTP 端到端幂等验证（2026-12-20，容器内 ASGI 客户端）：以 httpx.ASGITransport 加载 forge.main.application:app，对真实路由 POST /api/v1/webhooks/stripe 发起请求，使用本地自造 whsec 做 HMAC-SHA256 验签（Stripe 验签为纯本地计算，无需真实 sk/whsec 或外呼）；临时将 app_settings.payment.enabled_channels 置为 mock/paypal/stripe 使 StripeChannel 生效；结果：同一 event_id 连续投递三次返回 200，body 依次 duplicate=false → true → true，台账 attempts 保持 1（说明重复投递在认领阶段短路、未进入业务）；签名时间戳越界请求返回 502 PAYMENT_GATEWAY_ERROR 且不写台账（验签前置于幂等）；不同 event_id 相同内容独立认领 duplicate=false；4 条测试事件台账 status 均为 processed；验证后已删除测试台账并恢复 enabled_channels=["mock","paypal"]；结论：事件级幂等在真实 HTTP 链路 + 真实 PostgreSQL 上生效，不依赖 Stripe 真实凭证。
+
+## 2026-12-23 多币种汇率落单（TM-04）
+
+- 背景：`api/v1/cart.py` 固定 `CURRENCY = "USD"`、下单未落汇率快照，无法支持多币种结算。基线 dev `2713a46`（TM-03 已合并）。
+- 数据层：migration `0057_currency_exchange_rates` 建 `currency_exchange_rates`（`base_currency`/`quote_currency` 唯一约束、`rate numeric(20,10)`、`source`、`fetched_at`）；`orders` 增 `currency`/`base_currency`/`exchange_rate`/`exchange_rate_source`/`exchange_rate_at`，`order_items` 增 `base_price`。
+- 服务层：`application/services/currency_service.py` —— `RateSnapshot`（含 `is_identity`）、`normalize_currency`（ISO-3 校验，非法抛 `CURRENCY_UNSUPPORTED`）、`decimals_for`（零/三位小数币种集合）、`quantize_amount`（ROUND_HALF_UP）、`convert_amount`/`convert_to_base`；结算解析分两条路径：`resolve_settlement`（严格，缺汇率抛 `EXCHANGE_RATE_MISSING`，用于下单）、`resolve_settlement_lenient`（宽松，回退基准币种 + `rate_missing=True`，仅用于购物车只读预览）。
+- 接口层：C 端 `GET /api/v1/currencies`（无鉴权）；Admin `api/admin/v1/currency_rates.py` 提供台账查询、汇率 upsert/delete、`/settings`（默认结算币种与 autoConvert），权限 `exchange_rate:view`/`exchange_rate:manage`。
+- 业务接线：`api/v1/cart.py` 去掉 USD 硬编码并按 `currency` 换算；`api/v1/orders.py` + `order_repo.py` 按订单 currency 严格解析并落快照，支付会话金额/币种取订单快照（不再回退 USD）。
+- 质量门禁：`ruff check .`（All checks passed）、`ruff format --check .`（200 files formatted）、`pytest tests/` 441 passed / 1 skipped、coverage 52.54%（阈值 50%）；`mypy .` 在本机 venv 仍报 28 项既有环境问题（缺 `jose`/`passlib`/`numpy` stub 与 1 处 unused-ignore），TM-04 涉及文件无报错。
+- 本机 mypy 暴露的真实缺陷已修：`currency_service.delete_rate` 使用不存在的 `ErrorCode.CONFLICT_ERROR`，改为 `ErrorCode.CONFLICT`，并补 `message`。
+- 端到端验证（真实 HTTP + 数据库核对）：USD `identity` 汇率 1；EUR 0.92 下 `7.99→7.35`、订单 `15.98→14.70`；JPY 150 零小数 `7.99→1199`；未配置 CHF 下单 400 `EXCHANGE_RATE_MISSING`；`EURO` 422 校验失败；购物车 CHF 回退 USD 且 `exchange_rate_missing=true`；把 EUR 汇率从 0.92 改为 0.90 后历史订单仍显示 0.92（快照固化）；默认币种改为 EUR 后删除 EUR 汇率返回 409 `CONFLICT`；EUR 订单 `payment-session` 返回 `amount=19.30 currency=EUR`；普通用户访问 Admin 台账 401。
+- 测试数据回收：4 笔验证订单经 `order_items`→`orders` 顺序删除，测试用户、购物车项、临时汇率均已清理，汇率台账恢复空表、`defaultCurrency` 回到 USD。
+- 遗留：PayPal 渠道 `refund()` 请求体仍写死 `"currency_code": "USD"`（当前无调用方接线），已登记为 TM-14；Stripe 侧已透传订单币种。
+- 文档同步：`CHANGELOG.md`（新增/变更/验证/测试/修复）、`docs/TODO-MASTER.md`（TM-03 标记已合并、TM-04 状态与证据、新增 TM-14）、`docs/API-REFERENCE.md`（订单创建 `currency`/快照字段、错误码、新增 §10 多币种与汇率接口）、本文档。
