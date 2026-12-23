@@ -24,6 +24,13 @@
 - `backend/src/forge/api/v1/webhooks.py` 改为验签 → 认领并提交 → 执行业务 → 标记终态；重复投递在认领阶段短路返回 `duplicate=true`，业务异常时回滚业务变更后落 `failed` 并对外抛错，让渠道按自身策略重投
 - `WebhookEvent` 新增 `event_id` 字段，Stripe（`body.id` / `evt_…`）与 PayPal（`body.id`）渠道适配器回填，`handle_webhook` 签名与既有调用方保持兼容
 
+**多币种汇率落单（TM-04）**
+- 新增 `currency_exchange_rates` 汇率台账表（`(base_currency, quote_currency)` 唯一约束，`rate` 为 numeric(20,10)，含 `source`/`fetched_at`）；migration `0057_currency_exchange_rates`
+- 新增 `backend/src/forge/application/services/currency_service.py`：`RateSnapshot`、`normalize_currency`、`decimals_for`（零/三位小数币种）、`quantize_amount`、`convert_amount`/`convert_to_base`、严格 `resolve_settlement`（缺汇率抛 `EXCHANGE_RATE_MISSING`）与只读宽松 `resolve_settlement_lenient`（回退基准币种并返回 `rate_missing`）、币种设置与汇率 CRUD
+- C 端新增 `GET /api/v1/currencies`：返回 `baseCurrency`/`defaultCurrency`/`autoConvert` 与币种目录（含 `decimals`、汇率来源）
+- Admin 新增 `GET|PUT|DELETE /api/admin/v1/currency-rates` 与 `PUT /api/admin/v1/currency-rates/settings`，权限 `exchange_rate:view` / `exchange_rate:manage`；删除默认结算币种的汇率返回 409 `CONFLICT`
+- 订单落库汇率快照：`orders.currency`/`base_currency`/`exchange_rate`/`exchange_rate_source`/`exchange_rate_at`，`order_items.base_price`；`OrderCreate` 新增 ISO-3 `currency`
+
 ### 变更
 
 **GitOps 发布基线**
@@ -42,18 +49,28 @@
 - 按代码级核实结论更新 14 份历史文档状态：`PLAN-DUAL-FULFILLMENT.md`、`PLAN-CUSTOMER-MGMT.md`、`IMAGE-PROTECTION-PLAN.md`、`architecture-reverse-proxy-gateway.md`、`EXECUTION-PLAN-RBAC.md`、`PLAN-RBAC-IMPLEMENTATION.md`、`IMPLEMENTATION-PLAN-RBAC.md`、`PLAN-AFTERSALES-LOGISTICS.md`、`I18N-CONTENT-BACKLOG.md`、`PLAN-DIY-PAGE-DECORATION.md`、`TRACK-admin-login-freeze.md`、`payment-stripe-integration.md`、`AUTH-SECURITY-TODO.md`、`DEVELOPMENT-LOG.md`；已实现项转为历史记录，不删除正文
 - DEV-RULES 新增 §26「文档 · 待办 · CHANGELOG 自动同步」：合入稳定分支或阶段性完工须在同一次任务内同步 CHANGELOG / TODO-MASTER / 受影响设计文档 / API-REFERENCE，未完成项强制写入子项进度、已完成清单、未完成清单、阻塞分类与后续规划；同步提交独立为 `docs(sync): ...`；同步更新 `docs/DEV-RULES-INDEX.md` 红线清单与任务映射
 
+- `backend/src/forge/api/v1/cart.py` 移除 `CURRENCY = "USD"` 硬编码，`GET /cart/items` 支持 `currency` 查询参数并按汇率换算，缺汇率时只读回退基准币种并标记 `exchange_rate_missing`
+- 下单不再硬编码 USD：金额按订单币种汇率换算后落库，支付会话金额/币种取自订单快照
+
 ### 验证
 - `helm lint k8s` 通过；`helm template` 在 traefik IngressRoute、nginx Ingress、关闭 ingress 三种场景均渲染成功（helm v3.16.4）
+
+- TM-04 端到端验证：USD identity、EUR 0.92、JPY 150（零小数）、未配置 CHF 下单 400、购物车回退、历史订单快照不受汇率变更影响、默认币种汇率删除 409、EUR 订单支付会话 `currency=EUR`；全量 `pytest tests/` 441 passed（覆盖率 52.54%），`ruff check`/`ruff format --check` 通过
 
 ### 测试
 
 - 新增 `backend/tests/unit/api/test_auth_rate_limit.py` 覆盖滑动窗口、失败锁定与 429 行为；`tests/conftest.py` 增加限流状态自动隔离
 - 新增 `backend/tests/unit/application/test_payment_webhook_idempotency.py`（10 例）：指纹稳定性、事件键兜底与截断、`ON CONFLICT … RETURNING` SQL 形态、重复投递短路、`processed`/`failed` 状态迁移、Stripe 事件 ID 提取与路由编排异常路径
 
+- 新增 `backend/tests/unit/application/test_currency_service.py`（24 例）：币种校验、小数位、四舍五入、换算/反算、严格与宽松结算币种解析
+
 ### 修复
 
 **CI**
 - 依赖审计登记 orjson 4 个存量漏洞忽略（PYSEC-2026-4403/4404/4405/4406）：影响至 3.13.0 且上游无修复版本，经 langgraph-sdk / langsmith 传递引入，与本次认证改动无关但阻塞 `test-backend`
+
+**支付**
+- `currency_service.delete_rate` 误用不存在的 `ErrorCode.CONFLICT_ERROR`，改为 `ErrorCode.CONFLICT`
 
 ## [0.1.0] - 2026-12-10
 

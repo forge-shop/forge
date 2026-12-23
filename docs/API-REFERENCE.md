@@ -552,7 +552,8 @@ Authorization: Bearer <token>
     "phone": "+1234567890"
   },
   "coupon_code": "SAVE10",
-  "payment_method": "stripe"
+  "payment_method": "stripe",
+  "currency": "EUR"
 }
 ```
 
@@ -567,7 +568,11 @@ Authorization: Bearer <token>
   "shipping": 0.00,
   "discount": 6.00,
   "total": 58.78,
-  "currency": "USD",
+  "currency": "EUR",
+  "base_currency": "USD",
+  "exchange_rate": 0.92,
+  "exchange_rate_source": "manual",
+  "exchange_rate_at": "2025-01-15T10:00:00Z",
   "payment_intent_id": "pi_xxxxx",
   "created_at": "2025-01-15T10:00:00Z"
 }
@@ -822,3 +827,93 @@ X-Signature: <stripe-signature>
 | PAYMENT_FAILED | 402 | 支付失败 |
 | INTERNAL_ERROR | 500 | 服务器内部错误 |
 | AI_SERVICE_UNAVAILABLE | 503 | AI 服务暂时不可用 |
+| CURRENCY_UNSUPPORTED | 400 | 币种代码非法（需 ISO-4217 三位字母） |
+| EXCHANGE_RATE_MISSING | 400 | 下单币种缺少汇率配置（严格结算路径拒绝下单） |
+| CONFLICT | 409 | 资源冲突（如删除站点默认结算币种的汇率） |
+
+## 10. 多币种与汇率接口
+
+汇率口径：`rate` 语义为「1 个基准币种 = rate 个目标币种」，定价基准币种由后端配置（当前 `USD`）。订单在下单瞬间固化汇率快照，后续汇率变更不影响历史订单。
+
+### 10.1 获取币种目录（C 端）
+```
+GET /api/v1/currencies?currency=EUR
+```
+无需鉴权。`currency` 可选，指定时返回该币种的汇率信息。
+
+**Response 200**:
+```json
+{
+  "baseCurrency": "USD",
+  "defaultCurrency": "USD",
+  "autoConvert": true,
+  "currencies": [
+    {"code": "USD", "decimals": 2, "isBase": true, "isDefault": true, "rate": 1.0, "source": "identity", "fetchedAt": null},
+    {"code": "EUR", "decimals": 2, "isBase": false, "isDefault": false, "rate": 0.92, "source": "manual", "fetchedAt": "2025-01-15T10:00:00Z"}
+  ]
+}
+```
+
+### 10.2 获取购物车汇率汇总（C 端）
+```
+GET /api/v1/cart/items?currency=EUR
+Authorization: Bearer <token>
+```
+按 `currency` 换算价格与金额；该币种缺少汇率时**只读回退**基准币种，并在响应中标记：
+
+| 字段 | 说明 |
+|------|------|
+| `currency` | 实际展示币种（缺汇率时等于 `base_currency`） |
+| `base_currency` | 定价基准币种 |
+| `exchange_rate` | 实际使用汇率 |
+| `exchange_rate_missing` | 请求币种是否因缺汇率被回退 |
+
+### 10.3 查询汇率台账（Admin）
+```
+GET /api/admin/v1/currency-rates
+Authorization: Bearer <token>
+```
+权限：`exchange_rate:view`
+
+**Response 200**:
+```json
+{
+  "config": {"baseCurrency": "USD", "defaultCurrency": "USD", "autoConvert": true},
+  "rates": [
+    {"baseCurrency": "USD", "quoteCurrency": "EUR", "rate": "0.9200000000", "source": "manual", "fetchedAt": "2025-01-15T10:00:00Z", "updatedAt": "2025-01-15T10:00:00Z"}
+  ]
+}
+```
+
+### 10.4 新增/更新汇率（Admin）
+```
+PUT /api/admin/v1/currency-rates/{quote_currency}
+Authorization: Bearer <token>
+```
+权限：`exchange_rate:manage`
+
+**Request Body**:
+```json
+{"rate": "0.92", "source": "manual"}
+```
+`rate` 必填（十进制字符串，>0），`source` 可选默认 `manual`。保存即时生效。
+
+### 10.5 删除汇率（Admin）
+```
+DELETE /api/admin/v1/currency-rates/{quote_currency}
+Authorization: Bearer <token>
+```
+权限：`exchange_rate:manage`。删除站点默认结算币种的汇率返回 409 `CONFLICT`。
+
+### 10.6 更新币种设置（Admin）
+```
+PUT /api/admin/v1/currency-rates/settings
+Authorization: Bearer <token>
+```
+权限：`exchange_rate:manage`
+
+**Request Body**:
+```json
+{"defaultCurrency": "EUR", "autoConvert": false}
+```
+设置 `defaultCurrency` 前会校验该币种汇率可用；不可用则 400 `EXCHANGE_RATE_MISSING`。

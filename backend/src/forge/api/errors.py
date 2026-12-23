@@ -109,6 +109,9 @@ class ErrorCode(StrEnum):
     PAYMENT_DECLINED = "PAYMENT_DECLINED"
     PAYMENT_GATEWAY_ERROR = "PAYMENT_GATEWAY_ERROR"
     PAYMENT_CHANNEL_LAST_REQUIRED = "PAYMENT_CHANNEL_LAST_REQUIRED"
+    # 多币种（TM-04）：币种非法 / 汇率未配置
+    CURRENCY_UNSUPPORTED = "CURRENCY_UNSUPPORTED"
+    EXCHANGE_RATE_MISSING = "EXCHANGE_RATE_MISSING"
     REVIEW_NOT_ELIGIBLE = "REVIEW_NOT_ELIGIBLE"
     REVIEW_ALREADY_EXISTS = "REVIEW_ALREADY_EXISTS"
     REVIEW_NOT_FOUND = "REVIEW_NOT_FOUND"
@@ -223,6 +226,10 @@ _REGISTRY: dict[ErrorCode, ErrorSpec] = {
     ErrorCode.PAYMENT_GATEWAY_ERROR: ErrorSpec(ErrorType.SERVER_ERROR, 502, "Payment gateway temporarily unavailable."),
     ErrorCode.PAYMENT_CHANNEL_LAST_REQUIRED: ErrorSpec(
         ErrorType.VALIDATION_ERROR, 400, "At least one payment channel must stay enabled."
+    ),
+    ErrorCode.CURRENCY_UNSUPPORTED: ErrorSpec(ErrorType.VALIDATION_ERROR, 400, "Currency is not supported."),
+    ErrorCode.EXCHANGE_RATE_MISSING: ErrorSpec(
+        ErrorType.VALIDATION_ERROR, 400, "Exchange rate for the requested currency is not configured."
     ),
     ErrorCode.REVIEW_NOT_ELIGIBLE: ErrorSpec(
         ErrorType.CONFLICT_ERROR, 409, "Order must be completed before writing a review."

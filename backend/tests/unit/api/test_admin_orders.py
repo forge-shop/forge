@@ -24,6 +24,7 @@ class _FakeItem:
         self.name = "Test Product"
         self.sku = "SKU-1"
         self.price = Decimal("10.00")
+        self.base_price = Decimal("10.00")
         self.quantity = 1
         self.image = None
         self.fulfillment_mode = fulfillment_mode
@@ -53,6 +54,10 @@ class _FakeOrder:
         self.discount = Decimal("0.00")
         self.total = Decimal("10.00")
         self.currency = "USD"
+        self.base_currency = "USD"
+        self.exchange_rate = Decimal("1.000000")
+        self.exchange_rate_source = "identity"
+        self.exchange_rate_at = datetime.now()
         self.status = status
         self.payment_status = "paid"
         self.payment_method = "card"

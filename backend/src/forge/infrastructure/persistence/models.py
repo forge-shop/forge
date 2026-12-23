@@ -52,6 +52,7 @@ __all__ = [
     "ORMResource",
     "ORMResourceRef",
     "ORMAppSetting",
+    "ORMCurrencyExchangeRate",
     "ORMAIConversation",
     "ORMAIMessage",
     "ORMAIUsageDaily",
@@ -690,6 +691,8 @@ class ORMOrderItem(Base):
     name = Column(String(500), nullable=False)
     sku = Column(String(100), nullable=False)
     price = Column(Numeric(12, 2), nullable=False)
+    # 定价基准币种原价（TM-04 多币种）：订单行 price 为结算币种金额，base_price 保留站点定价基准币种金额
+    base_price = Column(Numeric(12, 2), nullable=True)
     quantity = Column(Integer, nullable=False)
     image = Column(String(1000), nullable=True)
     # 履约快照（下单时固化，商品后续改履约方式不影响历史订单）；supplier_id 不建外键，保留快照语义
@@ -724,6 +727,11 @@ class ORMOrder(Base):
     discount = Column(Numeric(12, 2), nullable=False)
     total = Column(Numeric(12, 2), nullable=False)
     currency = Column(String(10), nullable=False, default="CNY")
+    # 汇率快照（TM-04 多币种）：下单时固化「定价基准币种 -> 结算币种」汇率，后续改汇率不影响历史订单
+    base_currency = Column(String(3), nullable=True)
+    exchange_rate = Column(Numeric(20, 10), nullable=True)
+    exchange_rate_source = Column(String(50), nullable=True)
+    exchange_rate_at = Column(DateTime(timezone=False), nullable=True)
     status = Column(String(50), nullable=False)
     payment_method = Column(String(50), nullable=True)
     payment_status = Column(String(20), nullable=False, server_default="unpaid")
@@ -1297,6 +1305,30 @@ class ORMAIHandoffRequest(Base):
             "note": self.note,
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }
+
+
+class ORMCurrencyExchangeRate(Base):
+    """汇率台账（TM-04 多币种）：1 base_currency = rate quote_currency。
+
+    - ``(base_currency, quote_currency)`` 唯一，同币种对不落表（服务层按 1.0 处理）
+    - 只保存「当前生效」汇率，历史汇率随订单快照留存（orders.exchange_rate）
+    - source 记录来源（manual / 第三方 provider 标识），便于后续接入自动同步
+    """
+
+    __tablename__ = "currency_exchange_rates"
+    __table_args__ = (
+        UniqueConstraint("base_currency", "quote_currency", name="uq_currency_exchange_rates_pair"),
+        CheckConstraint("rate > 0", name="ck_currency_exchange_rates_rate_positive"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default="gen_random_uuid()")
+    base_currency = Column(String(3), nullable=False, index=True)
+    quote_currency = Column(String(3), nullable=False)
+    rate = Column(Numeric(20, 10), nullable=False)
+    source = Column(String(50), nullable=False, default="manual", server_default="manual")
+    effective_from = Column(DateTime(timezone=False), nullable=False, server_default="now()")
+    created_at = Column(DateTime(timezone=False), nullable=False, server_default="now()")
+    updated_at = Column(DateTime(timezone=False), nullable=False, server_default="now()")
 
 
 class ORMPaymentWebhookEvent(Base):

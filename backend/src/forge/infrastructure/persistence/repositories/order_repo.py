@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from forge.api.errors import APIError, ErrorCode
-from forge.application.services import tax_service
+from forge.application.services import currency_service, tax_service
 from forge.infrastructure.persistence.models import ORMOrder, ORMOrderItem, ORMProduct, ORMShipment, ORMUser
 
 
@@ -75,6 +75,7 @@ class SQLAlchemyOrderRepository:
                             "name": i.name,
                             "sku": i.sku,
                             "price": float(i.price),
+                            "base_price": float(i.base_price) if i.base_price is not None else None,
                             "quantity": i.quantity,
                             "image": i.image,
                             "fulfillment_mode": i.fulfillment_mode or _FULFILLMENT_SELF,
@@ -322,7 +323,6 @@ _EDITABLE_SHIPPING_STATUSES = {"pending", "confirmed", "processing"}
 # Admin review flow guard (stored statuses are lowercase)
 _ADMIN_REVIEWABLE_STATUSES = {"confirmed"}
 _FLAT_SHIPPING = 5
-_DEFAULT_CURRENCY = "USD"
 # 履约模式（PLAN-DUAL-FULFILLMENT）：self=自采购（占本地库存）；dropship=一件代发（不占本地库存）
 _FULFILLMENT_SELF = "self"
 _FULFILLMENT_DROPSHIP = "dropship"
@@ -440,6 +440,11 @@ def _order_to_dict(order: ORMOrder) -> dict[str, object]:
         "discount": float(order.discount),
         "total": float(order.total),
         "currency": order.currency,
+        # 多币种快照：下游对账 / 退款按快照汇率复核，不依赖当前汇率表
+        "base_currency": order.base_currency,
+        "exchange_rate": float(order.exchange_rate) if order.exchange_rate is not None else None,
+        "exchange_rate_source": order.exchange_rate_source,
+        "exchange_rate_at": order.exchange_rate_at.isoformat() if order.exchange_rate_at else None,
         "status": order.status,
         "payment_method": order.payment_method,
         "payment_status": order.payment_status,
@@ -470,6 +475,8 @@ def _order_to_dict(order: ORMOrder) -> dict[str, object]:
                 "name": i.name,
                 "sku": i.sku,
                 "price": float(i.price),
+                # 定价基准币种单价快照（历史行为空）
+                "base_price": float(i.base_price) if i.base_price is not None else None,
                 "quantity": i.quantity,
                 "image": i.image,
                 # 履约快照（历史行为空，读取侧按 self 解释）
@@ -603,13 +610,18 @@ class SQLAlchemyCustomerOrderRepository:
         shipping_address: dict[str, object] | None,
         payment_method: str | None = None,
         free_shipping_threshold: Decimal | None = None,
+        currency: str | None = None,
     ) -> ORMOrder:
         """Create an order with server-side price snapshots and inventory deduction.
 
         free_shipping_threshold: 店铺级免邮阈值（app_settings.trust_badges）；None 表示免邮关闭。
+        currency: 结算币种（ISO-3）；None 取站点默认结算币种。金额口径为「先按定价基准币种
+        计算（价格 / 运费阈值 / 税率均锚定基准币种），再逐项换算到结算币种」，并在订单上
+        固化 base_currency / exchange_rate / exchange_rate_source / exchange_rate_at 快照。
 
         Raises:
-            APIError: PRODUCT_UNAVAILABLE / INSUFFICIENT_STOCK / ORDER_EMPTY on validation failure.
+            APIError: PRODUCT_UNAVAILABLE / INSUFFICIENT_STOCK / ORDER_EMPTY on validation failure,
+                CURRENCY_UNSUPPORTED / EXCHANGE_RATE_MISSING on currency resolution failure.
         """
         if not lines:
             raise APIError(ErrorCode.ORDER_EMPTY, message="Order has no items.")
@@ -646,7 +658,9 @@ class SQLAlchemyCustomerOrderRepository:
 
         now = SQLAlchemyCustomerOrderRepository._now()
         order_number = SQLAlchemyCustomerOrderRepository._generate_order_number()
-        subtotal = Decimal("0")
+        # 结算币种 + 汇率快照（严格模式：汇率未配置直接拒绝，不按错误汇率收款）
+        settlement_currency, rate_snapshot = await currency_service.resolve_settlement(db, currency)
+        subtotal_base = Decimal("0")
         tax_basis: list[dict[str, Any]] = []
         order = ORMOrder(
             id=uuid4(),
@@ -657,7 +671,11 @@ class SQLAlchemyCustomerOrderRepository:
             shipping_cost=Decimal("0"),
             discount=Decimal("0"),
             total=Decimal("0"),
-            currency=_DEFAULT_CURRENCY,
+            currency=settlement_currency,
+            base_currency=rate_snapshot.base,
+            exchange_rate=rate_snapshot.rate,
+            exchange_rate_source=rate_snapshot.source,
+            exchange_rate_at=now,
             status="pending",
             payment_status="unpaid",
             payment_method=payment_method or None,
@@ -672,7 +690,9 @@ class SQLAlchemyCustomerOrderRepository:
         for pid in quantity_map:
             product = product_map[pid]
             quantity = quantity_map[pid]
-            unit_price = Decimal(str(product.price))
+            unit_price_base = Decimal(str(product.price))
+            # 行价按结算币种落库（退款/发票等下游以订单币种为准），基准价另存快照
+            unit_price = currency_service.convert_amount(unit_price_base, rate_snapshot)
             item_mode = product.fulfillment_mode or _FULFILLMENT_SELF
             item = ORMOrderItem(
                 id=uuid4(),
@@ -681,6 +701,7 @@ class SQLAlchemyCustomerOrderRepository:
                 name=product.name,
                 sku=product.sku or "",
                 price=unit_price,
+                base_price=unit_price_base,
                 quantity=quantity,
                 image=SQLAlchemyCustomerOrderRepository._first_image(product),
                 # 履约快照：固化下单时的来源，商品后续改履约方式不影响历史订单
@@ -690,19 +711,19 @@ class SQLAlchemyCustomerOrderRepository:
             )
             db.add(item)
             items.append(item)
-            line_subtotal = unit_price * quantity
-            subtotal += line_subtotal
-            tax_basis.append({"category": product.category, "amount": line_subtotal})
+            line_subtotal_base = unit_price_base * quantity
+            subtotal_base += line_subtotal_base
+            tax_basis.append({"category": product.category, "amount": line_subtotal_base})
             # 只有自采购行扣减本地库存；代发行不扣
             if item_mode != _FULFILLMENT_DROPSHIP and product.inventory is not None:
                 product.inventory = cast(Any, product.inventory - quantity)
 
-        # 免邮判定：None 表示免邮关闭；阈值有效且小计超过阈值才免邮（与 cart.py 保持一致）
-        shipping_cost = (
+        # 免邮判定在基准币种口径下进行（阈值同基准币种；None 表示免邮关闭，与 cart.py 保持一致）
+        shipping_cost_base = (
             Decimal("0")
             if free_shipping_threshold is not None
             and free_shipping_threshold > 0
-            and subtotal > free_shipping_threshold
+            and subtotal_base > free_shipping_threshold
             else Decimal(str(_FLAT_SHIPPING))
         )
 
@@ -712,12 +733,16 @@ class SQLAlchemyCustomerOrderRepository:
         region = str(address.get("state") or address.get("region") or address.get("province") or "")
         tax_lines = [(line.get("category"), cast(Decimal, line["amount"])) for line in tax_basis]
         tax_result = await tax_service.calculate_tax(
-            db, country=country, region=region, lines=tax_lines, shipping=shipping_cost
+            db, country=country, region=region, lines=tax_lines, shipping=shipping_cost_base
         )
 
+        # 换算到结算币种：分项各自 quantize，总额由分项相加，保证明细可加总一致
+        subtotal = currency_service.convert_amount(subtotal_base, rate_snapshot)
+        shipping_cost = currency_service.convert_amount(shipping_cost_base, rate_snapshot)
+        tax_amount = currency_service.convert_amount(Decimal(str(tax_result.tax_amount)), rate_snapshot)
         order.subtotal = cast(Any, subtotal)
         order.shipping_cost = cast(Any, shipping_cost)
-        order.tax = cast(Any, tax_result.tax_amount)
+        order.tax = cast(Any, tax_amount)
         order.tax_rate = cast(Any, tax_result.rate)
         order.tax_name = cast(Any, tax_result.name)
         order.tax_jurisdiction = cast(Any, tax_result.jurisdiction or None)
@@ -725,7 +750,7 @@ class SQLAlchemyCustomerOrderRepository:
         # 价内含税：税额已包含在售价中，不再叠加到总额
         order.total = cast(
             Any,
-            subtotal + shipping_cost if tax_result.inclusive else subtotal + shipping_cost + tax_result.tax_amount,
+            subtotal + shipping_cost if tax_result.inclusive else subtotal + shipping_cost + tax_amount,
         )
         await db.flush()
         return order

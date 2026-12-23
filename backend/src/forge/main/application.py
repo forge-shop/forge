@@ -194,6 +194,13 @@ except ImportError:
     pass
 
 try:
+    from forge.api.v1.currencies import router as public_currencies_router
+
+    app.include_router(public_currencies_router, prefix="/api/v1")
+except ImportError:
+    pass
+
+try:
     from forge.api.v1.webhooks import router as webhooks_router
 
     app.include_router(webhooks_router, prefix="/api/v1")
