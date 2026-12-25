@@ -1,6 +1,6 @@
 import http from "node:http";
 import https from "node:https";
-import { defineEventHandler, readRawBody, setResponseStatus } from "h3";
+import { appendResponseHeader, defineEventHandler, readRawBody, setResponseHeader, setResponseStatus } from "h3";
 
 export default defineEventHandler(async (event) => {
   const target = process.env.API_PROXY_TARGET || "http://localhost:8000";
@@ -39,6 +39,18 @@ export default defineEventHandler(async (event) => {
         res.on("data", (chunk) => (data += chunk));
         res.on("end", () => {
           setResponseStatus(event, res.statusCode || 200, res.statusMessage || "");
+          // 认证 Cookie 由后端 Set-Cookie 下发（forge_access / forge_refresh 为 httpOnly），
+          // 必须原样回写给浏览器，否则 httpOnly 会话链路在 Nuxt BFF 层中断。
+          const setCookies = res.headers["set-cookie"];
+          if (setCookies && setCookies.length > 0) {
+            for (const cookie of setCookies) {
+              appendResponseHeader(event, "set-cookie", cookie);
+            }
+          }
+          const contentType = res.headers["content-type"];
+          if (contentType) {
+            setResponseHeader(event, "content-type", contentType);
+          }
           try { resolve(JSON.parse(data)); } catch { resolve(data); }
         });
       }

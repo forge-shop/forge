@@ -21,10 +21,9 @@ export function useApi() {
   // useRequestFetch 会把请求转投内部 Nitro 路由并透传 Cookie，保证服务端预取可用
   const requestFetch = (import.meta.server ? useRequestFetch() : $fetch) as typeof $fetch;
 
-  function getAuthHeaders(): Record<string, string> {
-    const token = useAuthStore().token;
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  }
+  // 凭据只走 httpOnly Cookie（forge_access），JS 不再持有也不发送 Authorization 头。
+  // 浏览器同源请求默认带 Cookie，显式 credentials: "include" 兼容反代 / 跨端口场景。
+  const CREDENTIALS = "include" as const;
 
   /** 游客标识：AI 会话按访客归并，登录后由后端认领到账号 */
   function getGuestHeaders(): Record<string, string> {
@@ -33,26 +32,40 @@ export function useApi() {
   }
 
   async function authFetch<T = any>(url: string, opts: any = {}): Promise<T> {
-    const headers = {
-      ...getAuthHeaders(),
-      ...(url.includes("/ai/") ? getGuestHeaders() : {}),
-      ...(opts.headers || {}),
+    const buildOpts = (extra: Record<string, any> = {}) => {
+      const headers = {
+        ...(url.includes("/ai/") ? getGuestHeaders() : {}),
+        ...(opts.headers || {}),
+        ...(extra.headers || {}),
+      };
+      return { credentials: CREDENTIALS, ...opts, ...extra, headers };
     };
+
     try {
-      return (await requestFetch(url, { ...opts, headers })) as T;
+      return (await requestFetch(url, buildOpts())) as T;
     } catch (err: any) {
       const status = err?.response?.status;
-      // 会话失效（401/403）：清除 token 并回登录页，避免流程卡死
-      if ((status === 401 || status === 403) && import.meta.client && getAuthHeaders().Authorization) {
-        const authStore = useAuthStore();
-        authStore.logout();
-        const g = globalThis as any;
-        if (!g.__forgeAuthRedirecting) {
-          g.__forgeAuthRedirecting = true;
-          const route = useRoute();
-          const localePath = useLocalePath();
-          const redirectPath = encodeURIComponent(route.fullPath || '/');
-          navigateTo(localePath(`/login?redirect=${redirectPath}`));
+      // access Cookie 过期（默认 30 分钟）时先用 refresh Cookie 轮换一次再重试，
+      // 避免用户在长操作中途被踢回登录页。
+      const authStore = useAuthStore();
+      if (status === 401 && import.meta.client && authStore.isAuthenticated) {
+        const refreshed = await authStore.refreshSession();
+        if (refreshed) {
+          return (await requestFetch(url, buildOpts())) as T;
+        }
+      }
+      // 会话彻底失效：清本地标记并回登录页，避免流程卡死
+      if (status === 401 || status === 403) {
+        if (import.meta.client && authStore.isAuthenticated) {
+          await authStore.logout();
+          const g = globalThis as any;
+          if (!g.__forgeAuthRedirecting) {
+            g.__forgeAuthRedirecting = true;
+            const route = useRoute();
+            const localePath = useLocalePath();
+            const redirectPath = encodeURIComponent(route.fullPath || '/');
+            navigateTo(localePath(`/login?redirect=${redirectPath}`));
+          }
         }
       }
       throw err;

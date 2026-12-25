@@ -7,14 +7,13 @@ let _fetch: $Fetch | null = null;
 
 function getFetch(): $Fetch {
   if (!_fetch) {
-    const authStore = useAuthStore();
     _fetch = $fetch.create({
       baseURL: ADMIN_BASE,
+      // 管理接口同样改为 Cookie 承载（后端 get_current_admin 支持 forge_access Cookie），
+      // 前端不再持有 Bearer 令牌。
+      credentials: "include",
       onRequest({ options }) {
-        if (authStore.token) {
-          options.headers = new Headers(options.headers);
-          options.headers.set("Authorization", `Bearer ${authStore.token}`);
-        }
+        options.credentials = "include";
       },
       onResponseError({ response }) {
         const msg = response._data?.detail || response._data?.message || "Request failed";
@@ -67,11 +66,10 @@ export function deleteProduct(id: string) {
 export function uploadProductImage(productId: string, file: File) {
   const formData = new FormData();
   formData.append("file", file);
-  const authStore = useAuthStore();
   return $fetch(`${ADMIN_BASE}/products/${productId}/upload-image`, {
     method: "POST",
     body: formData,
-    headers: authStore.token ? { Authorization: `Bearer ${authStore.token}` } : {},
+    credentials: "include",
   });
 }
 
