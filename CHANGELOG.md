@@ -89,6 +89,12 @@
 **支付**
 - `currency_service.delete_rate` 误用不存在的 `ErrorCode.CONFLICT_ERROR`，改为 `ErrorCode.CONFLICT`
 
+**退款币种（TM-14）**
+- `PaymentChannel.refund` 协议新增必填 `currency` 参数，退款币种改由订单快照决定，杜绝隐式回落 `USD`：`backend/src/forge/application/services/payment_gateway.py`
+- 新增 `normalize_refund_currency()`：ISO-4217 三字母大写归一，非法币种在发起渠道请求前抛 `CURRENCY_UNSUPPORTED`
+- PayPal 退款请求体 `amount.currency_code` 由 `"USD"` 改为订单币种（`payment_channels.py`）；Stripe 退款金额换算与支持币种校验改用订单币种（`payment_stripe.py`）
+- 新增回归 `backend/tests/unit/application/test_payment_refund_currency.py`（15 例：协议必填、EUR/GBP 换算、JPY 零小数位、PayPal 请求体币种、非法币种前置拒绝），既有 Stripe 退款用例适配新签名
+
 ## [0.1.0] - 2026-12-10
 
 ### 新增

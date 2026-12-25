@@ -486,3 +486,18 @@ PROCURING → PROCURE_FAILED (采购失败)
 - Git 引用层异常：两次 `git commit` 后当前分支 loose ref 再次消失，第二个提交被 Git 视为 `commit (initial)` 成为孤儿根提交 `d2139dd`（tree 正确、无 parent）。按 §27.5 以 reflog 定位真实提交后，用 `git commit-tree <tree> -p f87eb99` 重建为 `6a9c7e8` 并写回 `refs/heads/test/rbac-permission-matrix`，回读 `git log` 链为 `4c0b84f → f87eb99 → 6a9c7e8`，工作区 clean。
 - 文档同步：`CHANGELOG.md`（测试条目 + 修复「Admin 菜单权限」）、`docs/TODO-MASTER.md`（TM-08 关闭并记录证据）、`docs/EXECUTION-PLAN-RBAC.md`（阶段 4 全部转 ✅ PASS，新增 §4.3 执行记录、§4.4 审计发现与修复）、`docs/API-REFERENCE.md` §11（后台登录 / 当前管理员 / 菜单路由契约）。
 - 遗留：按钮级 UI 显隐的全量 `v-permission` 绑定仍由 TM-10 跟进；菜单下发不构成授权边界，越权拦截依赖接口侧 `require_permission`。
+
+## 2026-12-26 退款币种改用订单快照（TM-14）
+
+- 分支：`fix/refund-currency-order-snapshot`，从 `dev` 基线 `b3192b4`（PR #128 合并提交）拉出；未在 `dev` 上直接改动。
+- 问题：`PayPalChannel.refund()` 请求体写死 `"currency_code": "USD"`，Stripe 侧金额换算同样以 `USD` 为基准。TM-04 落单多币种后，任何非美元订单退款都会被渠道拒绝或按错误币种退款；因当前无 `refund()` 调用点，属接线前的潜伏缺陷。
+- 契约：`PaymentChannel.refund(transaction_id, amount, currency, *, reason=None)` 的 `currency` 改为必填位置参数（无默认值），`MockPaymentChannel` 同步适配，杜绝隐式回落 `USD`。
+- 校验：新增 `payment_gateway.normalize_refund_currency()`，strip + upper 后要求 ISO-4217 三字母，否则抛 `CURRENCY_UNSUPPORTED`，且在任何渠道网络请求**之前**完成；Stripe 再校验 `code ∈ capabilities.supported_currencies`，超范围直接拒绝；PayPal `amount.currency_code` 取自订单快照。
+- 自动化用例：新增 `backend/tests/unit/application/test_payment_refund_currency.py`（15 例），覆盖协议必填、EUR/GBP 换算、JPY 零小数位、PayPal 请求体币种、非法币种前置拒绝、既有 Stripe 退款用例签名适配。
+- 真实链路验证（`temp/e2e_refund_currency.py`，`podman exec` 在 `forge-backend` 内执行；真实应用代码 + 真实 PostgreSQL，渠道出站用 `httpx.MockTransport` 拦截——BL-01 缺真实 Stripe/PayPal 凭证）：22 项断言全绿。存量 USD 订单 41.00 → `amount=4100`；临时 EUR 订单 15.98 → `amount=1598`；JPY 1200 → `amount=1200`（零小数币种不乘 100）；不在 `supported_currencies` 的 ZAR 抛 `CURRENCY_UNSUPPORTED` 且零出站；非法币种 `""`/`US`/`US1` 均抛 `CURRENCY_UNSUPPORTED` 且零出站；PayPal 退款请求体 `{"value":"15.98","currency_code":"EUR"}`；验证结束 3 笔临时订单全部删除，订单表回到 22 单、币种分布仅 USD。
+- 覆盖边界：退款尚无业务调用点（管理端退款只做账务动作，D3 未决），"订单 → 退款 HTTP"的真实链路无法实测。本轮验证止于「DB 快照字段 → 渠道请求体」与「接口层币种校验」；接线时按契约传入 `order.currency` 即可，无需改动渠道层。
+- 记录：`StripeChannel.capabilities.supported_currencies` 实为 20 余种（含 CHF/SEK/PLN 等），首轮验证用 CHF 作「不支持币种」反例属用例假设错误而非代码缺陷，改为运行时从 `supported_currencies` 之外选取（ZAR）后通过。
+- 质量门禁：`ruff format --check src/` 110 files already formatted；`ruff check src tests` All checks passed；`mypy .` Success: no issues found in 110 source files；`pytest` 684 passed / 1 skipped（2 warnings）。
+- 环境修复（非本需求引入）：容器外 venv 的 `mypy_extensions`、`pywin32` 安装残缺，导致 `mypy` 与 `forge.mcp` 导入失败、15 例 pytest 误失败；按 §28 判定为「偶发可解释」的本地环境损坏，`pip install --ignore-installed` 重装后恢复，非代码回归。
+- 文档同步：`CHANGELOG.md`、`docs/TODO-MASTER.md`（TM-14 状态与证据）、`docs/payment-stripe-integration.md` §9（退款币种来源）、`docs/API-REFERENCE.md` §8.1（`charge.refunded` 币种语义）、本文档。
+- 遗留：PayPal 退款真实外呼仍未验证（BL-01 凭证缺失）；退款调用点接线随下一次支付需求推进。

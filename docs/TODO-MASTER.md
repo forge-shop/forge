@@ -11,8 +11,8 @@ AIGC:
 
 # Forge 待办总表（唯一真相）
 
-> 最后核对日期：2026-12-25
-> 基线提交：`dev` 最新 `3f3711d`（本次核对在派生分支 `fix/docs-todo-sync` 上进行，改动仅限 `docs/`）
+> 最后核对日期：2026-12-26
+> 基线提交：`dev` 最新 `b3192b4`（本次核对在派生分支 `fix/refund-currency-order-snapshot` 上进行，改动仅限 `docs/`）
 > 核对方法：逐项对 `docs/` 下的 PLAN/TODO/TRACK 文档与当前代码、数据库、migration 交叉验证——
 > 1. 代码检索（`Get-ChildItem -Recurse ... | Select-String`）确认能力是否真实存在，记录文件与行号；
 > 2. `backend/migrations/versions/` 确认表结构是否已落库；
@@ -34,7 +34,7 @@ AIGC:
 | TM-07 | 网关层限流（`limit_req` / `limit_conn`） | P1 | 网关 / 安全 | **已完成（`810ea86`）** | `gateway/nginx.conf` 新增 `forge_auth`（6r/m）、`forge_api`（30r/s）、`forge_conn` 三档，认证端点用精确 location 收紧；限流拒绝统一 429 + 与后端同构 JSON + `Retry-After`；实测 8 次登录 `401×5 → 429×3`，`products`/`admin` 200 不受影响；进程内限流保留为纵深防御 | `docs/AUTH-SECURITY-TODO.md` §P1-4、`docs/architecture-reverse-proxy-gateway.md` |
 | TM-08 | RBAC 端到端权限矩阵测试与安全审计（Phase 5 / 阶段 4 验证） | P1 | 权限 / 测试 | **已完成，PR #128（`f87eb99` 修复 + `6a9c7e8` 用例 + `3eaa2c8` 文档）合并 dev** | 新增 `backend/tests/rbac/` 39 例：认证边界与令牌生命周期（未登录 / 伪造 / 过期 / 账号禁用 / 缺 `sub`）、四角色菜单可见性与角色隔离（含 `KNOWN_MENU_PERMISSION_DRIFT` 棘轮）、权限判定矩阵与越权拦截、`/auth/me` 权限载荷、`api/admin/v1` 全量路由 `require_permission` 静态审计；真实链路实测（后端 8002 直连 + 独立 E2E 账号）：未登录 401 `UNAUTHORIZED`、support/operator 访问 `/admin-users` 403 `FORBIDDEN`、禁用账号登录 403 `ACCOUNT_DISABLED`、伪造 JWT 401、超管改密后旧密码 401 / 新密码 200；审计同时发现并修复两处缺陷（共享 `meta["roles"]` 被 `pop` 导致跨请求菜单污染、多角色账号菜单只取首个角色）；质量门禁 `pytest 669 passed / 1 skipped`、`ruff`、`mypy` 全通过 | `docs/PLAN-RBAC-IMPLEMENTATION.md` Phase 5、`docs/EXECUTION-PLAN-RBAC.md` 阶段 4、`docs/IMPLEMENTATION-PLAN-RBAC.md` §4.1 |
 | TM-09 | 宠物推荐接口从占位改为真实实现 | P1 | C 端 / 推荐 | 占位 | `backend/src/forge/api/v1/pets.py` 的 `/pets/{pet_id}/recommendations` 直接 `return {"items": []}`（API 契约见 `docs/API-REFERENCE.md:168`） | 代码核实；契约声明见 `docs/API-REFERENCE.md` |
-| TM-14 | PayPal 退款币种从硬编码 USD 改为订单快照币种 | P1 | 支付 / 多币种 | **待修（TM-04 遗留，当前无调用点接线）** | `backend/src/forge/application/services/payment_channels.py` 的 `PayPalChannel.refund()` 请求体仍写死 `"currency_code": "USD"`（Stripe 侧已校验并透传订单币种）；TM-04 后 EUR/JPY 订单若走 PayPal 退款会按 USD 报错。现 `refund()` 无实际调用方（管理端退款只做账务动作），需在下一次接线退款项时同步扩展 Protocol 签名并传订单 `currency` | `docs/TODO-MASTER.md` TM-04 |
+| TM-14 | 退款币种从硬编码 USD 改为订单快照币种 | P1 | 支付 / 多币种 | **已完成，PR #129（`f3e0e01` + `8c2b015` 用例格式化，CI 全绿）** | `PaymentChannel.refund` 协议新增必填 `currency`；`payment_gateway.normalize_refund_currency()` 统一 ISO-4217 校验（非法币种发起网络前抛 `CURRENCY_UNSUPPORTED`）；PayPal `amount.currency_code` 与 Stripe 金额换算/支持币种校验均改用订单币种；回归 `backend/tests/unit/application/test_payment_refund_currency.py` 15 例 | `docs/payment-stripe-integration.md` §9、`CHANGELOG.md` [Unreleased]·修复 |
 | TM-10 | 前端按钮级权限码覆盖（`v-permission` 全量绑定） | P1 | 前端权限 | 部分实现（指令已就绪，绑定仅 4 处） | `admin/src/utils/permission.ts` 已导出 `checkPermission` / `vPermission` 并注册 `app.directive('permission', ...)`；`admin/src` 全仓 `v-permission` 使用计数 4 | `docs/EXECUTION-PLAN-RBAC.md` §3.2.2、`docs/IMPLEMENTATION-PLAN-RBAC.md` §2.2.3 |
 | TM-11 | 角色查询 TTL 缓存（降低 `admin_users` 查询压力） | P2 | 权限 / 性能 | 未开始 | 仅 `backend/src/forge/main/config.py:53` 的 `lru_cache`，无角色查询 TTL 缓存 | `docs/AUTH-SECURITY-TODO.md` §P2-5 |
 | TM-12 | 物流供应商 API 管理 + 自动取号（售后 Batch 3） | P2 | 履约 / 物流 | 未实施 | `backend/src/forge/api/admin/v1/orders.py:74` 的 `tracking_url` 仍为 `https://mock-track.example/`；无 provider/channel 表、无 `ShippingAdapter` 实现（migration 0037 为 `return_shipment`，与本项无关） | `docs/PLAN-AFTERSALES-LOGISTICS.md` Batch 3（问题 7）、`docs/PLAN-DUAL-FULFILLMENT.md` |
