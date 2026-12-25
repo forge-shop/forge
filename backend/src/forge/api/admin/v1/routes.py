@@ -394,17 +394,19 @@ def _filter_routes_by_roles(routes: list[dict[str, object]], user_roles: list[st
         if node_roles and not any(r in node_roles for r in user_roles):
             continue  # 该节点用户角色无权限，跳过
 
-        # 深拷贝节点避免污染原始数据
+        # 必须深拷贝到 meta 层级：dict(node) 是浅拷贝，直接 del meta["roles"] 会改写模块级
+        # AUTH_ROUTE_TREE，导致首个角色的请求把角色约束抹掉，后续角色拿到全量菜单。
         node_copy = dict(node)
+        if "meta" in node_copy:
+            meta_copy = dict(cast(dict[str, object], node_copy["meta"]))
+            # 移除 meta.roles（仅后端使用，前端不需要）
+            meta_copy.pop("roles", None)
+            node_copy["meta"] = meta_copy
         if "children" in node_copy:
             node_copy["children"] = _filter_routes_by_roles(node_copy["children"], user_roles)  # type: ignore[arg-type]
             # 过滤后无子节点且自身无 component → 空的父菜单，移除
             if not node_copy["children"] and "component" not in node_copy:
                 continue
-
-        # 移除 meta.roles（仅后端使用，前端不需要）
-        if "meta" in node_copy and "roles" in node_copy["meta"]:  # type: ignore[operator]
-            del node_copy["meta"]["roles"]  # type: ignore[attr-defined]
 
         filtered.append(node_copy)
     return filtered
@@ -417,8 +419,10 @@ async def get_user_routes(admin: dict[str, object] = Depends(get_current_admin))
     - routes: 按用户 roles 过滤后的路由树
     - home: 固定返回 "dashboard"
     """
-    role = admin.get("role", "")
-    user_roles: list[str] = [cast(str, role)] if role else cast(list[str], admin.get("roles", []))
+    # 多角色账号必须按角色并集下发菜单：权限判定（require_permission）用的是 roles 全量，
+    # 只取 roles[0] 会让账号"接口放行但菜单无入口"，与后端权限矩阵不一致。
+    roles_claim = admin.get("roles") or ([admin.get("role")] if admin.get("role") else [])
+    user_roles = [str(role) for role in cast(list[object], roles_claim) if role]
     filtered = _filter_routes_by_roles(AUTH_ROUTE_TREE, user_roles)  # type: ignore[arg-type]
     return {
         "routes": filtered,
