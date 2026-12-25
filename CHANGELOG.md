@@ -178,6 +178,7 @@
 - DEV-RULES 新增 §18–§24：admin 请求层自愈兜底、方案行业对标评审、admin 页面冻结观测、重建范围纪律、拖拽组件插槽规范、Podman Machine 运维基线、运行态版本一致性
 - DEV-RULES 新增 §27 / §27.5：Git 仓库元数据损坏（`packed-refs` BOM/CRLF、孤立 peel 行、`refs` 不落盘）与死锁残留（0 字节 `*.lock` 致 `update-ref` / `reset` / `fetch` 返回 0 却不落盘）的排查与修复铁律；`docs/DEV-RULES-INDEX.md` 同步映射
 - `scripts/merge-dev.ps1` 推送后同步校验加固：清理死锁 + 显式 refspec fetch + `git ls-remote` 远端真值复核，消除引用层故障下的 `Push not synced` 误报
+- DEV-RULES 新增 §28「故障复盘双问：偶发判定与规则归纳」：任何故障处理完成后必须判定①偶发还是稳定复现（复现尝试计命中率、条件变量表、证据留痕、结论三选一）②修复方法能否归纳成规则（五条归纳门槛 + 落点表 + 不固化留痕要求），并强制在当轮回复给出「故障｜偶发稳定｜证据｜修复｜规则落点」表；§17 增加第 6 步交叉引用；`docs/DEV-RULES-INDEX.md` 同步映射与变更记录；并补 §27.5 第 6 条「写操作后必须回读 ref」（`switch -c` / `commit` / `fetch` 退出码 0 不等于 ref 落盘）
 
 ### 移除
 
