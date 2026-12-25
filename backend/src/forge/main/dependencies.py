@@ -1,7 +1,7 @@
 from collections.abc import AsyncGenerator
 from typing import Any
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 from sqlalchemy import select
@@ -42,7 +42,8 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 
 
 async def get_current_admin(
-    credentials: HTTPAuthorizationCredentials = Depends(security_scheme),  # noqa: B008 — FastAPI 依赖标准写法
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(security_scheme),  # noqa: B008 — FastAPI 依赖标准写法
     db: AsyncSession = Depends(get_db),  # noqa: B008 — FastAPI 依赖标准写法
 ) -> dict[str, Any]:
     """校验 JWT 并返回当前管理员 claims。
@@ -50,12 +51,16 @@ async def get_current_admin(
     - 无 token / 无效 token → 401
     - 账号不存在或已禁用 → 401
     - role 以 admin_users.role 为准（不信任 token 中的 role）
+
+    令牌来源：优先 Authorization: Bearer（admin 独立端），其次 httpOnly Cookie
+    `forge_access`（portal-web 内嵌管理页，凭据不再由 JS 持有）。
     """
-    if credentials is None:
+    raw_token = credentials.credentials if credentials is not None else request.cookies.get("forge_access")
+    if not raw_token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="UNAUTHORIZED")
     try:
         payload = jwt.decode(
-            credentials.credentials,
+            raw_token,
             settings.secret_key,
             algorithms=["HS256"],
         )

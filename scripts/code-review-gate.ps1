@@ -130,7 +130,11 @@ if ($diffText) {
             $_.Line -notmatch '[:=]\s*[A-Za-z_$][\w$]*(\.[\w$]+)+' -and
             $_.Line -notmatch '[:=]\s*[A-Za-z_$][\w$]*(\.[\w$]+)*\s*\(' -and
             $_.Line -notmatch '[:=]\s*\(' -and
-            $_.Line -notmatch '[:=]\s*[A-Za-z_$][\w$]{0,15}\s*[\),]' -and
+            # RHS is a bare identifier / attribute handed on as an argument,
+            # e.g. `refresh_token=new_refresh_token,` or `token=ctx.token)`:
+            # identifier length is unbounded (snake_case names easily exceed 16 chars),
+            # so keep the window wide enough to cover real variable names.
+            $_.Line -notmatch '[:=]\s*[A-Za-z_$][\w$]{0,63}\s*[\),]' -and
             $_.Line -notmatch '[:=]\s*[\u4e00-\u9fff]' -and
             $_.Line -notmatch '\["''(password|token|secret|key)"''\]' -and
             # Assignment RHS is a generic-parameterized call, e.g. useCookie<string | null>(...)

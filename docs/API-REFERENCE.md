@@ -4,7 +4,7 @@
 
 - Base URL: `https://api.forge.com/api/v1`
 - Format: JSON
-- Auth: Bearer Token (JWT)
+- Auth: C 端默认 `httpOnly` Cookie（`forge_access` / `forge_refresh`）；同时兼容 `Authorization: Bearer <token>`（服务端优先取 Bearer），Admin 端仍为 Bearer
 - Content-Type: application/json
 
 ---
@@ -31,10 +31,21 @@ POST /auth/register
 ```json
 {
   "user_id": "uuid-here",
-  "access_token": "eyJhbG...",
-  "refresh_token": "eyJhbG...",
-  "expires_in": 86400
+  "expires_in": 1800,
+  "user": {
+    "id": "uuid",
+    "email": "user@example.com",
+    "name": "John Doe",
+    "role": "customer"
+  }
 }
+```
+
+**Response Headers**（令牌不再出现在响应体）:
+```
+Set-Cookie: forge_access=<jwt>; HttpOnly; Path=/; SameSite=lax; Max-Age=1800
+Set-Cookie: forge_refresh=<jwt>; HttpOnly; Path=/api/v1/auth; SameSite=lax; Max-Age=604800
+Set-Cookie: forge_session=1; Path=/; SameSite=lax; Max-Age=604800
 ```
 
 ### 1.2 用户登录
@@ -53,35 +64,54 @@ POST /auth/login
 **Response 200**:
 ```json
 {
-  "access_token": "eyJhbG...",
-  "refresh_token": "eyJhbG...",
-  "token_type": "bearer",
-  "expires_in": 86400,
+  "expires_in": 1800,
   "user": {
     "id": "uuid",
     "email": "user@example.com",
-    "name": "John Doe"
+    "name": "John Doe",
+    "role": "customer"
   }
 }
 ```
 
+**Response Headers**: 同 1.1，服务端通过 `Set-Cookie` 下发 `forge_access` / `forge_refresh` / `forge_session`；响应体不含令牌。
+
 ### 1.3 Token 刷新
 ```
 POST /auth/refresh
+Cookie: forge_refresh=<jwt>
 ```
 
-**Request Body**:
+**Request Body**（可选，兼容自提交令牌的客户端）:
 ```json
 {
   "refresh_token": "eyJhbG..."
 }
 ```
 
+**Response 200**:
+```json
+{
+  "expires_in": 1800
+}
+```
+
+刷新即轮换：服务端按 `jti` 校验后作废旧 refresh 并下发新的一对 Cookie。旧 refresh 再次使用视为重放，返回 `401 UNAUTHORIZED` 并撤销该用户全部会话。
+
 ### 1.4 登出
 ```
 POST /auth/logout
-Authorization: Bearer <token>
+Cookie: forge_access=<jwt>   # 或 Authorization: Bearer <token>
 ```
+
+**Response 200**:
+```json
+{
+  "success": true
+}
+```
+
+服务端撤销当前 refresh 会话、提交事务并清空三个 Cookie（`Max-Age=0`）；登出后凭旧 Cookie 访问受保护接口返回 `401 UNAUTHORIZED`。
 
 ---
 

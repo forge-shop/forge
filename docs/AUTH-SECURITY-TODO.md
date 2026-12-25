@@ -25,6 +25,8 @@
 | `GET /auth/me` 返回 role | 2026-12-15 完成 | `MeResponse.role` 取自 `ORMUser.role`；前端 `fetchUser()` 不再硬编码空串 |
 | Cookie `secure` 标记 | 2026-12-15 完成 | `stores/auth.ts`：`secure: import.meta.env.PROD` |
 | 登录限流 + 失败锁定 | 2026-12-15 完成 | `api/rate_limit.py`；C 端 5 次/分钟/IP + 10 次失败锁 30 分钟；admin 5 次/分钟/IP + 5 次失败锁 30 分钟 |
+| Cookie `httpOnly` 下发（TM-06） | 2026-12-25 完成 | `api/v1/auth.py`：`forge_access` / `forge_refresh` 均为 `HttpOnly`，响应体不再返回令牌；Cookie 通道写请求校验 `Origin` |
+| Token refresh + 轮换（TM-05） | 2026-12-25 完成 | `application/services/auth_session_service.py` + `auth_refresh_tokens` 台账；`POST /auth/refresh` 轮换、重放撤销 |
 | 前端 `/admin` 死路径清理 | 2026-12-15 完成 | `middleware/auth.ts` 删除占位分支（portal-web 不承载 `/admin` 页面，管理端为独立应用 `admin/`） |
 
 ---
@@ -67,6 +69,15 @@
 
 **2026-12-19 证据**：全后端无 `set_cookie` 调用，Cookie 仍由前端写入。
 
+**2026-12-25 已关闭（方案 A：后端 `Set-Cookie`，分支 `feature/auth-cookie-refresh`）**：
+
+- 后端 `backend/src/forge/api/v1/auth.py` 在登录 / 注册 / 刷新后直接下发 Cookie：`forge_access`（`HttpOnly`、`SameSite=lax`、`Path=/`）、`forge_refresh`（`HttpOnly`、`Path=/api/v1/auth`、7 天）、`forge_session`（非 HttpOnly，仅作"已登录"标记供前端守卫读取）；生产环境自动带 `Secure`。
+- 响应体不再返回 `access_token` / `refresh_token`，浏览器侧 JS 无法读取令牌，XSS 无法直接窃取凭证。
+- CSRF：`SameSite=lax` 为主防线，叠加 `get_current_user` 对 Cookie 通道写请求的 `Origin` 同源校验（跨站写请求实测 403）。
+- 前端改造：`portal-web/app/server/api/v1/[...path].ts` 作为同源 BFF 透传 Cookie 与 `Set-Cookie`；`stores/auth.ts` 不再写 `forge_token`；`useApi.ts` / `useAdminApi.ts` 不再注入 `Authorization`。
+- 配置项：`auth_cookie_secure`、`auth_cookie_domain`、`auth_cookie_samesite`、`cors_allow_origins`（携带凭据时 CORS 必须回具体来源）。
+- 端到端验证：注册 → 紧随 `GET /auth/me` 200（脚本 9 项断言全绿，含无 Cookie 401、跨站 Origin 403、登出后 401）。
+
 ### 3. Token 有效期错配（缺 refresh）
 
 **当前**：JWT `access_token_expire_minutes = 30`，Cookie `maxAge` 为 7 天。
@@ -76,6 +87,14 @@
 **要求**：签发短效 access + 长效 refresh（access 15–30 分钟，refresh 7 天，使用后轮换），或按产品决策统一为单一有效期。
 
 **2026-12-19 证据**：`config.py:48` 存在 `refresh_token_expire_days` 但全仓无任何使用点，无 refresh 端点；`refresh` 仅出现在物流供应商凭证逻辑中。
+
+**2026-12-25 已关闭（分支 `feature/auth-cookie-refresh`）**：
+
+- 新增轮换台账 `auth_refresh_tokens`（migration `0058_auth_refresh_tokens`，`down_revision=0057_currency_exchange_rates`）：`jti` 唯一、`revoked_at` 标记轮换/登出、`replaced_by` 串联会话族，不落令牌原文。
+- 新增 `backend/src/forge/application/services/auth_session_service.py`：`create_access_token`（`access_token_expire_minutes=30`）、`create_refresh_token`（`refresh_token_expire_days=7`，含 `jti`）、`issue_session`、`rotate_session`、`revoke_session`、`revoke_all_for_user`。
+- `POST /api/v1/auth/refresh`：校验 `typ=refresh` 后原子轮换，旧 refresh 再次使用判定为重放 → 401 并撤销该用户全部会话。
+- 账号停用或不存在时轮换后撤销整条会话并清 Cookie。
+- 单测 `backend/tests/unit/api/test_auth_cookie_refresh.py`；端到端实测：刷新 200、access 与 refresh 均轮换、旧 refresh 重放 401、登出后 `/auth/me` 401。
 
 ### 4. 限流的多副本局限
 
@@ -113,7 +132,7 @@ C 端当前只需登录态，无按角色区分页面的需求；未来若出现
 ## 修复顺序建议
 
 ```
-SECRET_KEY 部署核查 → Token 刷新 → Cookie httpOnly（BFF 评估）→ 网关层限流 → 角色缓存
+SECRET_KEY 部署核查 → Token 刷新（已完成）→ Cookie httpOnly（已完成）→ 网关层限流（已完成）→ 角色缓存
 ```
 
 ## 完成后清理
