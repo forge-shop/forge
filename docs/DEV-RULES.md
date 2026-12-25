@@ -1399,6 +1399,7 @@ Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
 3. **远端为准**：只要 `git ls-remote origin <ref>` 与本地分支一致，即判定推送已成功；本地跟踪引用错误只做 `pack-refs` 修复，**不得**因此重新执行 `merge-dev.ps1` 或再次 merge。
 4. **工作区被清空的恢复**：`git status` 出现大面积 ` D` 且无 ` M`/`??` 时（checkout 中断所致），用 `git checkout -- .` 从 index 恢复；恢复前必须先确认无本地未提交改动，**禁止**直接 `reset --hard`。
 5. **脚本一致性**：任何"pushed / synchronized"后的自动校验，必须先清死锁、用显式 refspec 刷新，并在失败前用 `git ls-remote` 复核远端真值，避免把引用层故障误报为推送失败（`scripts/merge-dev.ps1` 已按此加固）。
+6. **写操作后必须回读 ref（2026-12-25 补充）**：`git switch -c`、`git commit`、`git fetch` 退出码 0 **不等于** ref 已落盘。三者均实测出现"报告成功但目标 ref 未变/未生成"：`switch -c` 后 `rev-parse HEAD` 报 `ambiguous argument 'HEAD'`、`git status` 出现全量 `A`；`commit` 后 `git log -1` 仍为父提交；`fetch` 报 `a870e7e..881c441 dev -> origin/dev` 但 `rev-parse origin/dev` 仍旧值。判定：`refs/heads/**` 无 loose 文件、`packed-refs` 仍为旧 SHA、`.git` 下无 `*.lock`。处置：按第 2 条以无 BOM + LF 重写 loose ref 指向目标 SHA，`git pack-refs --all --prune` 固化，再 `rev-parse` 回读一致才继续下一步；禁止因此重复 `commit` 或重建分支。
 
 ---
 
