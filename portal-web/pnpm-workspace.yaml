@@ -34,6 +34,12 @@ overrides:
 #   braces (GHSA-vfj7-8cjw-p6xm)     待发布 >=3.0.4
 #   simple-git 系列：nuxt@3.21.11 固定 @nuxt/devtools ^3.4.1 -> simple-git ^3.36.0，
 #     3.x 无修复版（修复在 4.0.x，为 ESM 与 devtools CJS 用法不兼容），待 nuxt/devtools 上游升级后移除
+#   domutils 两条 high（GHSA-42h4-gpjh-8xhf / GHSA-67qx-9g9r-35qr，影响 >=2.8.0 <=4.0.2）：
+#     修复版 4.1.x 为 ESM-only（"type":"module"，exports 仅 default，无 require 条件），
+#     而引入该包的构建链（@nuxt/image>ipx>svgo>css-select@4、
+#     nuxt>@nuxt/vite-builder>cssnano>postcss-svgo>svgo>css-select@4）为 CJS，
+#     直接 override 到 4.1.x 会使 require('domutils') 失败、构建中断；
+#     css-select@7 起才依赖 domutils ^4，需上游完成整链升级后移除本条。
 auditConfig:
   ignoreGhsas:
     - GHSA-vfj7-8cjw-p6xm
@@ -41,3 +47,5 @@ auditConfig:
     - GHSA-x6jw-m9v5-85vh
     - GHSA-g4wm-2vf7-vfgr
     - GHSA-858h-whjf-mvg5
+    - GHSA-42h4-gpjh-8xhf
+    - GHSA-67qx-9g9r-35qr
