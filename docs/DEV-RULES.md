@@ -1355,5 +1355,40 @@ Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
 
 ---
 
-*最后更新：2026-12-19*
+## 27. Git 仓库元数据损坏排查与修复（packed-refs / refs / 锁文件）（强制）
 
+> **背景**：2026-12-25 推送 TM-05/TM-06 分支时，`git fetch` 持续报 `fatal: unexpected line in .git/packed-refs: ^d754d5a...`，`git for-each-ref refs/heads` 报 `warning: ignoring ref with broken name refs/heads/dev?` 与 `refs/heads/feature/auth-cookie-refresh?`，`git push origin feature/auth-cookie-refresh` 报 `src refspec ... does not match any`。根因不是对象库损坏，而是 `.git/packed-refs` 元数据被破坏：**换行为 CRLF**（Git 把 `\r` 计入 refname，本地分支名实际变成 `dev\r` / `feature/auth-cookie-refresh\r`）、**尾部遗留孤立 `^<sha>` peel 行**（其父 ref 行已被删除）、**文件带 UTF-8 BOM**；另有 0 字节 `.git/objects/maintenance.lock` 阻塞引用维护与写回。全程 `git fsck --no-progress --no-dangling` 为 0 error，说明**对象库健康与引用层损坏必须分开判定**。本节与 §25 互补：§25 管"命令是否真的落地"，本节管"仓库元数据本身是否可信"。
+
+### 27.1 排查顺序（禁止跳步）
+
+1. **先分两层定位**：`git fsck --no-progress --no-dangling` 判定对象库；`git for-each-ref refs/heads` 判定引用层。两者结论分开记录，**禁止**用 fsck 通过就宣布仓库健康。
+2. **读 packed-refs 首尾**：首字节为 `EF BB BF`（BOM）、任意行带 `\r`、末尾出现没有父 ref 行对应的 `^<sha>`，三者任一命中即判定为损坏。
+3. **量行尾符**：统计 `\r` 数量，结果必须为 `0`；非 0 一律按 CRLF 损坏处理。
+4. **校验对象完整性**：`git for-each-ref --format='%(objectname) %(refname)'` 全量导出后逐个 `git cat-file --batch-check`，缺失数必须为 `0`（本次 106 个引用缺失 0）。
+5. **查锁文件**：`Get-ChildItem .git -Recurse -Filter *.lock`；任一为 0 字节且无 git 进程持有，判定为死锁残留。
+
+### 27.2 修复铁律
+
+1. **先备份**：改写 `.git/packed-refs` 之前，必须先复制到 `temp/`（§12），修复动作与备份路径写入回复。
+2. **写回必须 LF + 无 BOM**：只用 `[System.IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding($false)))`。**禁止** `Set-Content` / `Out-File` / `>` 重定向默认写回——Windows PowerShell 默认 CRLF，等于把本次故障原样复制一遍。
+3. **只删孤立 `^` 行**：每删除一条必须能说出"其父 ref 行不存在"这一理由；其余行一律不动，禁止顺手 repack、重排、去重。
+4. **清锁前先证明是死锁**：`0 字节 + 无进程持有` 才可删（`HEAD.lock` / `packed-refs.lock` / `AUTO_MERGE.lock` / `objects/maintenance.lock` 均按此判据）；非空 lock 说明有操作在进行，删除会造成二次破坏。
+5. **修复后必须验证三件套**：`git fetch origin --prune` 退出码 `0` 且无 warning；`git for-each-ref refs/heads` 分支数与预期一致且无 `broken name`；`git status -sb` 工作区 clean。
+6. **引用用命令写，不用文本编辑**：补齐跟踪引用用 `git update-ref refs/remotes/origin/<branch> <sha>`；**禁止**手工编辑 `.git/refs/**` 文件，**禁止**对 `HEAD` 取 sha 后再写回。
+7. **应急推送用完整 SHA**：refname 解析异常时，可用 `git push origin <full-sha>:refs/heads/<branch>` 绕过本地引用解析。该通道**仅作应急**：事后必须先修好元数据再回到常规流程，且必须在回复中如实说明"本次用 SHA 直推"。
+
+### 27.3 禁止事项
+
+- **禁止**在元数据损坏未修复时执行 `git gc`、`git repack`、`git prune`
+- **禁止**删除或重建 `.git` 目录来"图省事"
+- **禁止**用 CRLF / 带 BOM 的文件写任何 Git 元数据
+- **禁止**跳过 `git fsck` 与 ref 数量核对就 `push`
+- **禁止**把 `warning: ignoring ref with broken name` 当无害提示忽略——它意味着该分支在本地根本不可见，后续 push/fetch/合并全部失效
+
+### 27.4 反例（2026-12-25）
+
+修复前 `git push origin feature/auth-cookie-refresh` 稳定报 `src refspec ... does not match any`，一度被误判为空分支或权限问题；实际是 `packed-refs` 的 CRLF 让 refname 带上了 `\r`。转 LF 后 `CR: 107 -> 0`，53 个 heads 全部正常解析，`git fetch origin --prune` 一次通过，`git fsck` 与 `cat-file --batch-check` 复核缺失对象 0 个。
+
+---
+
+*最后更新：2026-12-25*

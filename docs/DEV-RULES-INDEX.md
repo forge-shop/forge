@@ -32,8 +32,9 @@
 | portal-web 前端修改 | §2、§3.1、§8、§11、§13.1、§13.1.1 | 类型检查以容器内 vue-tsc 为准；HMR 覆盖范围判断 |
 | 数据库变更 / migration | §14.1、§14.2、§15 | 容器内执行 alembic、变更前备份、失败回滚 |
 | 容器重建 / 部署 / 环境操作 | §2、§3、§16、§21、§23、§24 | 先查 INFRA-BASELINE；重建范围核对；访问统一走 127.0.0.1:8080；machine 存储排除系统盘、重建前备份；切分支等同改运行态，须重启验证 |
-| 合并 dev / 发布 / 打 tag | §1.3、§1.4、§1.5、§1.6、§14.4、§15.1、§25 | 先 CI 健康 → 用户验证通过 → 脚本合并；CI 查询优先 gh CLI；DoD 逐条满足；git 写操作走独立进程（§25） |
-| Bug 排查 / 故障定位 | §8、§10、§11、§18、§20、§22、§24 | 工作区神圣、先证明问题存在；接口 404「请求的内容不存在」先查运行态版本错位（§24）；冻结/自愈/插槽专项 |
+| 合并 dev / 发布 / 打 tag | §1.3、§1.4、§1.5、§1.6、§14.4、§15.1、§25、§27 | 先 CI 健康 → 用户验证通过 → 脚本合并；CI 查询优先 gh CLI；DoD 逐条满足；git 写操作走独立进程（§25）；fetch/push 报 refspec 不匹配或 broken name 先按 §27 修元数据 |
+| Bug 排查 / 故障定位 | §8、§10、§11、§18、§20、§22、§24、§27 | 工作区神圣、先证明问题存在；接口 404「请求的内容不存在」先查运行态版本错位（§24）；Git 引用异常按 §27 分层排查；冻结/自愈/插槽专项 |
+| Git 引用 / 仓库元数据异常（fetch 报 `unexpected line in packed-refs`、push 报 `src refspec ... does not match any`、`broken name`） | §8、§12、§25、§27 | 先分层判定对象库（fsck）与引用层（for-each-ref），再查 packed-refs 的 CRLF / BOM / 孤立 `^` 行与 0 字节锁文件；写回必须 LF 无 BOM |
 | 方案设计 / 行业对标评审 | §19 | 方案必须先对标权威实践再定稿，输出对比表 |
 | 文档 / 规则更新 | §6、§7、§17、§26 | 禁止 AIGC 水印；**改规则必改本索引（§7.5）**；产出物 yyb-product 声明 |
 | 功能交付 / 批次收尾（合入 dev 或阶段性完工） | §26 | 同一次任务内同步 CHANGELOG / TODO-MASTER / 受影响设计文档；未完成项写进度、阻塞分类与后续规划 |
@@ -55,3 +56,4 @@
 | 2026-12-19 | 新增 DEV-RULES §25「Git 执行通道与写操作落地校验」：固化 2026-12-19 排查结论（agent 会话 shell 通道执行 git 写操作 rc=0 但 `.git/refs` 未落地，WMI 独立进程执行真实生效；已排除仓库损坏/文件系统/Git 版本/多项 config）、通道铁律（写操作走独立进程、固定本机 Git、路径含空格落 bat、rev-parse 读回校验、禁止 VS Code Git）+ 标准模板 + 禁止事项；映射「合并 dev / 发布 / 打 tag」「提交代码（通用）」补充 §25 |
 | 2026-11-12 | 新增 DEV-RULES §24「运行态版本一致性：分支 · 镜像 · DB 三方对齐」：固化 2026-11-12 admin 税费/支付配置接口 404 的根因（backend 跑 dev 代码、DB 已迁 feature 版本、admin 镜像为 feature 产物的三方错位）+ 排查口径（源码/路由/产物/DB 四步对齐、_safe_include 静默失败致 404、404 归属快速判定）+ 禁止事项；映射「后端 API」「容器重建」「Bug 排查」补充 §24 |
 | 2026-12-19 | 新增 DEV-RULES §26「文档 · 待办 · CHANGELOG 自动同步」：合入稳定分支（dev）/hotfix 回灌/阶段性完工必须在同一次任务内同步 CHANGELOG · TODO-MASTER · 受影响设计文档 · API-REFERENCE；未完成项强制五项字段（子项进度、已完成清单、未完成清单、阻塞分类、后续规划）；同步内容须带 `文件:行号`/migration/commit 证据；同步提交独立为 `docs(sync): ...`。同步加入红线保底清单与「功能交付 / 批次收尾」映射 |
+| 2026-12-25 | 新增 DEV-RULES §27「Git 仓库元数据损坏排查与修复（packed-refs / refs / 锁文件）」：固化 2026-12-25 推送 TM-05/TM-06 时 `git fetch` 报 `unexpected line in .git/packed-refs`、`git for-each-ref` 报 `broken name`、`git push` 报 `src refspec ... does not match any` 的根因（packed-refs 换行 CRLF 致 refname 带 `\r`、尾部孤立 `^<sha>` peel 行、UTF-8 BOM、0 字节 `objects/maintenance.lock`）＋分层排查顺序（fsck / for-each-ref / 行尾符计数 / `cat-file --batch-check` 校验 / 锁文件）＋修复铁律（先备份、LF 无 BOM 写回、只删孤立 `^` 行、清锁判据、验证三件套、`update-ref` 补跟踪引用、SHA 直推仅限应急）＋禁止事项；映射「合并 dev / 发布 / 打 tag」「Bug 排查 / 故障定位」补 §27，新增「Git 引用 / 仓库元数据异常」映射行 |
