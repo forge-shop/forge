@@ -458,3 +458,19 @@ PROCURING → PROCURE_FAILED (采购失败)
 - 测试数据回收：4 笔验证订单经 `order_items`→`orders` 顺序删除，测试用户、购物车项、临时汇率均已清理，汇率台账恢复空表、`defaultCurrency` 回到 USD。
 - 遗留：PayPal 渠道 `refund()` 请求体仍写死 `"currency_code": "USD"`（当前无调用方接线），已登记为 TM-14；Stripe 侧已透传订单币种。
 - 文档同步：`CHANGELOG.md`（新增/变更/验证/测试/修复）、`docs/TODO-MASTER.md`（TM-03 标记已合并、TM-04 状态与证据、新增 TM-14）、`docs/API-REFERENCE.md`（订单创建 `currency`/快照字段、错误码、新增 §10 多币种与汇率接口）、本文档。
+
+## 2026-12-25 认证 Cookie 化与 Token 刷新（TM-06 / TM-05）
+
+- 分支：`feature/auth-cookie-refresh`，从 `dev` 基线 `166a8aa`（PR #120 合并提交）拉出；未直接在 `dev` 上改动。
+- 背景：`forge_token` 由前端写入、JS 可读（XSS 可窃取）；access 30 分钟而 Cookie 7 天，过期后 401 直接清 token 跳登录，用户每半小时被踢出。
+- 数据层：migration `0058_auth_refresh_tokens` 建 `auth_refresh_tokens`（`jti varchar(64)` 唯一约束、`user_id`、`email`、`role`、`expires_at`、`revoked_at`、`replaced_by`、`user_agent`、`ip`），`down_revision=0057_currency_exchange_rates`；`CREATE TABLE / INDEX IF NOT EXISTS` 可重复执行。
+- 服务层：`application/services/auth_session_service.py` —— `create_access_token`（`typ=access`，`access_token_expire_minutes=30`）、`create_refresh_token`（`typ=refresh`，含 `jti`，`refresh_token_expire_days=7`）、`issue_session`、`rotate_session`（原子轮换并写 `revoked_at` / `replaced_by`）、`revoke_session`、`revoke_all_for_user`；不落令牌原文。
+- 接口层：`api/v1/auth.py` 登录 / 注册 / 刷新 / 登出改为后端 `Set-Cookie` 下发 `forge_access`（`HttpOnly`、`Path=/`）、`forge_refresh`（`HttpOnly`、`Path=/api/v1/auth`）、`forge_session`（非 HttpOnly，前端守卫读）；新增 `POST /api/v1/auth/refresh`；`get_current_user` 优先 `Authorization`，回落到 Cookie，Cookie 通道写请求校验 `Origin` 同源；账号停用或不存在时撤销全部会话并清 Cookie。
+- 配置项：`auth_cookie_secure`、`auth_cookie_domain`、`auth_cookie_samesite`、`cors_allow_origins`（凭据模式 CORS 必须回具体来源）。
+- 前端：新增同源 BFF 路由 `portal-web/app/server/api/v1/[...path].ts` 透传 Cookie 与 `Set-Cookie`；`stores/auth.ts` 移除 `forge_token` 写入、改读 `forge_session` 标记；`useApi.ts` / `useAdminApi.ts` 不再注入 `Authorization`。
+- 缺陷修复（验证中发现）：`get_db` 在响应返回后才提交事务，导致注册 / 登录紧随的 `GET /auth/me` 读不到刚写入的用户（404 `USER_NOT_FOUND`），refresh 轮换结果也可能不落地。改为在 login / register / refresh / logout 端点内显式 `await db.commit()`；修复后"注册 → 立即 /me"稳定 200。
+- 质量门禁：`ruff check .` All checks passed；`ruff format --check .` 203 files already formatted；`mypy .` Success: no issues found in 168 source files；`pytest backend/tests` 453 passed / 1 skipped，coverage 53.11%；portal-web `eslint` 0 errors（157 warnings，与既有基线一致）、`nuxt typecheck` rc=0。
+- 迁移执行：容器内 `podman exec forge-backend alembic upgrade head`，`alembic current` 为 `0058_auth_refresh_tokens (head)`。
+- 端到端验证（`temp/e2e_auth.py`，真实 HTTP + 容器后端，源码为 bind mount + `podman restart` 生效）9 项全绿：注册 200 且响应体无 `access_token`、三大 Cookie 的 `HttpOnly` / `Path` / `Max-Age` 符合预期；带 Cookie `GET /auth/me` 200 且含 `role`；无 Cookie 401；`/auth/refresh` 200 且 access 与 refresh 均轮换；旧 refresh 重放 401；刷新后 `/auth/me` 200；跨站 `Origin` 写请求 403；登出 200 且三 Cookie 清空；登出后 `/auth/me` 401。
+- 文档同步：`CHANGELOG.md`、`docs/TODO-MASTER.md`（TM-04 标记已合并 PR #120；TM-05 / TM-06 状态与证据）、`docs/AUTH-SECURITY-TODO.md`（§P1-2 / §P1-3 关闭）、`docs/API-REFERENCE.md` §1（认证契约改为 Cookie + refresh 轮换）。
+- 遗留：TM-14（PayPal `refund()` 硬编码 USD）仍未处理；TM-02 仍受 BL-01 Stripe 凭证阻塞。

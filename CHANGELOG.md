@@ -33,6 +33,17 @@
 
 ### 变更
 
+**认证 Cookie 化与 Token 刷新（TM-05 / TM-06）**
+- 新增 refresh 轮换台账 `auth_refresh_tokens`（migration `0058_auth_refresh_tokens`）：`jti` 唯一约束，`revoked_at` 标记轮换 / 登出，`replaced_by` 串联会话族，不落令牌原文
+- 新增 `backend/src/forge/application/services/auth_session_service.py`：`create_access_token`（30 分钟）、`create_refresh_token`（7 天，含 `jti`）、`issue_session`、`rotate_session`、`revoke_session`、`revoke_all_for_user`
+- 新增 `POST /api/v1/auth/refresh`：原子轮换 access + refresh；旧 refresh 再次使用判定为重放，返回 401 并撤销该用户全部会话
+- 登录 / 注册 / 刷新改为后端下发 `Set-Cookie`：`forge_access`、`forge_refresh` 均 `HttpOnly`（`forge_refresh` 限 `Path=/api/v1/auth`），`forge_session` 为非 HttpOnly 登录标记；生产环境自动 `Secure`
+- 响应体不再返回 `access_token` / `refresh_token`；`get_current_user` 优先 `Authorization`，回落到 Cookie，Cookie 通道写请求校验 `Origin` 同源
+- 新增单测 `backend/tests/unit/api/test_auth_cookie_refresh.py`
+- C 端登录 / 注册 / 刷新响应体改为 `{user, user_id, expires_in}`，前端 JS 不再持有凭证
+- 修复写事务提交时机：登录 / 注册 / 刷新 / 登出的会话变更改为在端点内显式 `await db.commit()`，此前依赖 `get_db` 在响应后提交，导致紧随的 `GET /auth/me` 偶发 404 `USER_NOT_FOUND`、refresh 轮换结果可能不落地
+- portal-web：新增同源 BFF 路由 `app/server/api/v1/[...path].ts` 透传 Cookie；`stores/auth.ts` 移除 `forge_token` 写入；`useApi.ts` / `useAdminApi.ts` 不再注入 `Authorization`
+
 **GitOps 发布基线**
 - 部署环境变量键名修正：`docker/docker-compose.yml`、`k8s/templates/secrets.yaml` 由 `JWT_SECRET_KEY` 改为后端实际读取的 `SECRET_KEY`（原键名不会被子进程读取，等同未注入）；`k8s/templates/configmap.yaml`、`k8s/values.yaml` 新增 `APP_ENV`，集群默认 `production`，未注入强密钥时启动失败
 - chart 版本升至 `0.1.1`，默认镜像仓库切换为 `registry.mayflai.dpdns.org/forge`，并在 values 中标注镜像 tag 不可变约束（`sha-<7>` 或 `vX.Y.Z`）
