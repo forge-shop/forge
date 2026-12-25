@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
@@ -26,8 +27,8 @@ class FakeSession:
     """最小 AsyncSession 替身：只实现 auth 链路用到的方法。"""
 
     def __init__(self) -> None:
-        self.added: list[object] = []
-        self.execute_result: object | None = None
+        self.added: list[Any] = []
+        self.execute_result: Any | None = None
         self.rowcount = 0
 
     def add(self, obj: object) -> None:
