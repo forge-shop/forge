@@ -142,12 +142,34 @@ if ($rc -ne 0) { Fail 'Push to origin/dev failed.' }
 
 # ---------- post-push sync check ----------
 # PS 5.1 can truncate push output; verify local dev and origin/dev actually match.
-$rc = Invoke-Git fetch origin
+# DEV-RULES 27.5: a stale zero-byte .git/**/*.lock turns every ref write into a
+# silent no-op (update-ref / fetch exit 0 but nothing lands on disk), which shows
+# up here as a bogus 'Push not synced'. Clear dead locks first, refresh the
+# tracking ref with an explicit refspec, and only fail after checking ls-remote.
+$gitDir = git rev-parse --absolute-git-dir
+$deadLocks = @(Get-ChildItem -Path $gitDir -Recurse -Filter '*.lock' -Force -ErrorAction SilentlyContinue | Where-Object { $_.Length -eq 0 })
+if ($deadLocks.Count -gt 0) {
+    $gitProcs = @(Get-Process -Name git -ErrorAction SilentlyContinue)
+    if ($gitProcs.Count -eq 0) {
+        $deadLocks | ForEach-Object { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue }
+        Write-Host "[merge-dev] Cleared $($deadLocks.Count) dead lock file(s) before sync check." -ForegroundColor Yellow
+    }
+}
+$rc = Invoke-Git -c maintenance.auto=false -c gc.auto=0 fetch origin '+refs/heads/dev:refs/remotes/origin/dev'
 if ($rc -ne 0) { Fail 'fetch origin failed during post-push sync check.' }
 $localDev = git rev-parse dev
 $originDev = git rev-parse origin/dev
 if ($localDev -ne $originDev) {
-    Fail "Push not synced: local dev=$($localDev.Substring(0,7)), origin/dev=$($originDev.Substring(0,7)). Resolve manually."
+    $remoteDevLine = git ls-remote origin refs/heads/dev
+    $remoteDev = ($remoteDevLine -split '\s+' | Select-Object -First 1)
+    if ($remoteDev -eq $localDev) {
+        # Remote already has the merge; only the local tracking ref failed to land.
+        Invoke-Git -c maintenance.auto=false -c gc.auto=0 pack-refs --all --prune | Out-Null
+        $originDev = git rev-parse origin/dev
+    }
+}
+if ($localDev -ne $originDev) {
+    Fail "Push not synced: local dev=$($localDev.Substring(0,7)), origin/dev=$($originDev.Substring(0,7)). See DEV-RULES 27.5 (dead lock / ref layer); do not re-run merge-dev."
 }
 Write-Host "[merge-dev] Verified: dev and origin/dev in sync at $($localDev.Substring(0,7))." -ForegroundColor Green
 

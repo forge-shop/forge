@@ -1389,6 +1389,16 @@ Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
 
 修复前 `git push origin feature/auth-cookie-refresh` 稳定报 `src refspec ... does not match any`，一度被误判为空分支或权限问题；实际是 `packed-refs` 的 CRLF 让 refname 带上了 `\r`。转 LF 后 `CR: 107 -> 0`，53 个 heads 全部正常解析，`git fetch origin --prune` 一次通过，`git fsck` 与 `cat-file --batch-check` 复核缺失对象 0 个。
 
+### 27.5 复发形态：死锁残留导致 ref 写入静默失效（强制）
+
+> **背景（2026-12-25 同日复发）**：§27 修复后再次出现"引用层看似正常、写入却不生效"的形态：`git update-ref refs/heads/<branch> <sha>`、`git reset`、`git fetch origin` 全部退出码 0 却没有任何落盘，`git rev-parse origin/dev` 长期停在旧值，`scripts/merge-dev.ps1` 在 push 成功后误报 `Push not synced`。根因是 `.git/objects/maintenance.lock`（0 字节）被反复生成，自动维护持锁失败后一切 ref 更新被静默丢弃。判据：`.git` 下存在 0 字节 `*.lock` + 无 `git` 进程 + `packed-refs` 的 mtime 早于最近一次 fetch/push。
+
+1. **判据先于动作**：`git rev-parse <ref>` 与 `git ls-remote origin <ref>` 不一致时，先按 27.1 第 5 条查锁，**禁止**直接改 `.git/refs/**` 或反复 `reset`。
+2. **标准处置序**：清死锁 → 关闭自动维护（`git config --local maintenance.auto false`、`gc.auto 0`、`gc.autoDetach false`）→ 显式 refspec 刷新（`git fetch origin '+refs/heads/<b>:refs/remotes/origin/<b>'`）→ `git pack-refs --all --prune` 固化 → 复核 `git rev-parse` 与 `git ls-remote` 一致、`git status` clean。
+3. **远端为准**：只要 `git ls-remote origin <ref>` 与本地分支一致，即判定推送已成功；本地跟踪引用错误只做 `pack-refs` 修复，**不得**因此重新执行 `merge-dev.ps1` 或再次 merge。
+4. **工作区被清空的恢复**：`git status` 出现大面积 ` D` 且无 ` M`/`??` 时（checkout 中断所致），用 `git checkout -- .` 从 index 恢复；恢复前必须先确认无本地未提交改动，**禁止**直接 `reset --hard`。
+5. **脚本一致性**：任何"pushed / synchronized"后的自动校验，必须先清死锁、用显式 refspec 刷新，并在失败前用 `git ls-remote` 复核远端真值，避免把引用层故障误报为推送失败（`scripts/merge-dev.ps1` 已按此加固）。
+
 ---
 
 *最后更新：2026-12-25*
