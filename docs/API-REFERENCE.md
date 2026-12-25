@@ -947,3 +947,73 @@ Authorization: Bearer <token>
 {"defaultCurrency": "EUR", "autoConvert": false}
 ```
 设置 `defaultCurrency` 前会校验该币种汇率可用；不可用则 400 `EXCHANGE_RATE_MISSING`。
+## 11. Admin 后台认证与菜单权限接口
+
+> Admin 端沿用 `Authorization: Bearer <token>`（Cookie 通道可回落），权限判定由 Casbin `require_permission` 完成；`super_admin` 命中通配权限。
+
+### 11.1 后台登录
+```
+POST /api/admin/v1/auth/login
+```
+**Request Body**:
+```json
+{"email": "admin@forge.com", "password": "admin123"}
+```
+
+**Response 200**:
+```json
+{
+  "access_token": "<jwt>",
+  "token_type": "bearer",
+  "admin": {
+    "id": "<uuid>",
+    "email": "admin@forge.com",
+    "display_name": "Admin",
+    "role": "super_admin",
+    "roles": ["super_admin"]
+  },
+  "permissions": ["products:view", "products:create"]
+}
+```
+
+错误：密码错误或账号不存在 401 `UNAUTHORIZED`；账号被禁用 403 `ACCOUNT_DISABLED`；触发限流 429 `RATE_LIMITED`。
+
+### 11.2 当前管理员信息
+```
+GET /api/admin/v1/auth/me
+Authorization: Bearer <token>
+```
+**Response 200**:
+```json
+{
+  "id": "<uuid>",
+  "email": "admin@forge.com",
+  "display_name": "Admin",
+  "role": "super_admin",
+  "roles": ["support", "admin"],
+  "permissions": ["orders:view", "admin_users:manage"]
+}
+```
+权限集合为多角色并集，前端按钮显隐以该集合为准；令牌本身不携带权限，每次请求按库内角色重新解析，角色变更即时生效。
+
+### 11.3 菜单路由（按角色过滤）
+```
+GET /api/admin/v1/route/getUserRoutes
+Authorization: Bearer <token>
+```
+无 `Authorization` 且无有效 Cookie 时返回 401 `UNAUTHORIZED`。
+
+**Response 200**:
+```json
+{
+  "routes": [
+    {"path": "/dashboard", "name": "Dashboard", "meta": {"title": "仪表盘"}},
+    {"path": "/sales", "name": "Sales", "meta": {"title": "销售管理"}}
+  ]
+}
+```
+
+过滤规则：
+- 节点 `meta.roles` 与当前管理员角色取交集，交集为空则该节点不下发；多角色账号按角色并集判定。
+- 过滤在路由树副本上执行，原始 `AUTH_ROUTE_TREE` 不可变，避免跨请求菜单串味。
+- 菜单仅决定可见入口，不构成授权边界：越权访问仍由目标接口的 `require_permission` 返回 403 `FORBIDDEN`。

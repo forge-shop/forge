@@ -474,3 +474,15 @@ PROCURING → PROCURE_FAILED (采购失败)
 - 端到端验证（`temp/e2e_auth.py`，真实 HTTP + 容器后端，源码为 bind mount + `podman restart` 生效）9 项全绿：注册 200 且响应体无 `access_token`、三大 Cookie 的 `HttpOnly` / `Path` / `Max-Age` 符合预期；带 Cookie `GET /auth/me` 200 且含 `role`；无 Cookie 401；`/auth/refresh` 200 且 access 与 refresh 均轮换；旧 refresh 重放 401；刷新后 `/auth/me` 200；跨站 `Origin` 写请求 403；登出 200 且三 Cookie 清空；登出后 `/auth/me` 401。
 - 文档同步：`CHANGELOG.md`、`docs/TODO-MASTER.md`（TM-04 标记已合并 PR #120；TM-05 / TM-06 状态与证据）、`docs/AUTH-SECURITY-TODO.md`（§P1-2 / §P1-3 关闭）、`docs/API-REFERENCE.md` §1（认证契约改为 Cookie + refresh 轮换）。
 - 遗留：TM-14（PayPal `refund()` 硬编码 USD）仍未处理；TM-02 仍受 BL-01 Stripe 凭证阻塞。
+
+## 2026-12-25 RBAC 端到端权限矩阵与安全审计（TM-08）
+
+- 分支：`test/rbac-permission-matrix`，从 `dev` 基线 `4c0b84f`（PR #127 合并提交）拉出；未在 `dev` 上直接改动。
+- 目标：`EXECUTION-PLAN-RBAC.md` 阶段 4 的验证项此前均无执行记录，`backend/tests` 只有 `unit/api/test_admin_roles.py`；本轮补齐端到端用例并做权限面审计。
+- 自动化用例：新增 `backend/tests/rbac/`（39 例）——`test_auth_boundaries.py` 认证边界与令牌生命周期（未登录、伪造签名、`exp` 过期、缺 `sub`、账号禁用）；`test_menu_visibility.py` 四角色菜单快照与角色隔离，对已知菜单-权限漂移用 `KNOWN_MENU_PERMISSION_DRIFT` 棘轮锁定；`test_permission_enforcement.py` 权限判定矩阵与越权拦截；`test_permission_payload.py` `/auth/me` 权限载荷与前端判定数据源；`test_route_permission_audit.py` 静态扫描 `api/admin/v1` 全量路由的 `require_permission` 绑定。`route_matrix.py` 为扫描器，`rbac_support.py` 提供账号工厂与鉴权替身。
+- 真实链路验证（`temp/e2e_rbac_live.py` / `temp/e2e_rbac_password.py`，直连后端 8002，非 mock）：临时创建 `rbac-e2e-admin/support/operator/multi@test.local` 四个管理员（multi 关联 support+admin），实测未登录 401 `UNAUTHORIZED`；admin 菜单 9 项全量、support `['/dashboard','/sales','/ai-probe']`、operator 无 `/system`；先请求 admin 再请求 support 时 support 菜单未被污染；support / operator 访问 `/admin-users` 403 `FORBIDDEN`；multi 账号 `/auth/me roles=['support','admin']` 且菜单取并集；禁用账号登录 403 `ACCOUNT_DISABLED`，重新启用后 200；伪造 JWT 401；超管经 `PUT /admin-users/{id}` 改密后旧密码 401、新密码 200，support 调同接口 403。验证后账号与角色关联全部清理，`rbac-e2e-%` 残留计数 0。
+- 审计发现并修复的两处缺陷（`api/admin/v1/routes.py`）：①`_filter_routes_by_roles` 浅拷贝节点后直接 `pop` 共享的 `meta["roles"]`，污染模块级 `AUTH_ROUTE_TREE`，导致后续请求按首个请求者的角色过滤，存在跨请求越权菜单泄露；改为复制 `meta` 到 `meta_copy` 后从副本移除。②`get_user_routes` 仅取 `admin["role"]`（多角色时为首个角色），多角色账号接口已放行但菜单无入口；改为按 `admin["roles"]` 角色并集过滤。修复后 `podman restart forge-backend` 生效（源码为 bind mount，无需重建镜像），容器内文件 MD5 与宿主一致。
+- 质量门禁：`pytest` 669 passed / 1 skipped（2 warnings）；`ruff check src tests` All checks passed；`mypy src` Success: no issues found in 110 source files；提交时 pre-commit 钩子重跑 ruff / mypy / eslint / typecheck 全部通过。
+- Git 引用层异常：两次 `git commit` 后当前分支 loose ref 再次消失，第二个提交被 Git 视为 `commit (initial)` 成为孤儿根提交 `d2139dd`（tree 正确、无 parent）。按 §27.5 以 reflog 定位真实提交后，用 `git commit-tree <tree> -p f87eb99` 重建为 `6a9c7e8` 并写回 `refs/heads/test/rbac-permission-matrix`，回读 `git log` 链为 `4c0b84f → f87eb99 → 6a9c7e8`，工作区 clean。
+- 文档同步：`CHANGELOG.md`（测试条目 + 修复「Admin 菜单权限」）、`docs/TODO-MASTER.md`（TM-08 关闭并记录证据）、`docs/EXECUTION-PLAN-RBAC.md`（阶段 4 全部转 ✅ PASS，新增 §4.3 执行记录、§4.4 审计发现与修复）、`docs/API-REFERENCE.md` §11（后台登录 / 当前管理员 / 菜单路由契约）。
+- 遗留：按钮级 UI 显隐的全量 `v-permission` 绑定仍由 TM-10 跟进；菜单下发不构成授权边界，越权拦截依赖接口侧 `require_permission`。

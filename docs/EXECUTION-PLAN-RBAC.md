@@ -7,6 +7,8 @@
 >
 > **2026-12-19 状态核实**：阶段 2、阶段 3 的 `⬜ TODO` 项经代码复核**已全部落地**（后端 `require_permission` 在 `api/admin/v1/` 共 191 处，覆盖 products/orders/users/settings/roles/admin_users；前端 `admin/src/utils/permission.ts` 提供 `v-permission`，`views/admin-users`、`views/roles` 页面已存在，登录与 `/me` 已切到 `/api/admin/v1/auth/*`）。阶段 4 的自动化/人工验证项仍未执行，故阶段 4 保留 `⬜ TODO`。
 
+> **2026-12-25 状态核实（TM-08）**：阶段 4 全部验证项已执行完毕，见 §4.3 执行记录；同时补齐 `backend/tests/rbac/` 39 例端到端与审计用例，并修复审计发现的菜单路由两处缺陷（§4.4）。阶段 4 已全部 `✅ PASS`。
+
 ---
 
 ## 阶段 1：后端 RBAC 基础 （Casbin 授权引擎 + Admin Auth）
@@ -121,18 +123,45 @@
 |---|---|---|
 | 4.1.1 Login + /me 测试 | ✅ PASS | admin@forge.com 登录成功，返回 20 permissions |
 | 4.1.2 Casbin enforce 测试 | ✅ PASS | ALLOW/DENY 正确 |
-| 4.1.3 未登录访问拒绝 | ⬜ TODO | 403 检查 |
-| 4.1.4 非授权角色拒绝 | ⬜ TODO | operator 角色访问 settings:manage → 403 |
-| 4.1.5 Token 过期处理 | ⬜ TODO | |
+| 4.1.3 未登录访问拒绝 | ✅ PASS | 未登录 `GET /admin/v1/route/getUserRoutes` 实测 401 `UNAUTHORIZED`；`tests/rbac/test_auth_boundaries.py` 固化 |
+| 4.1.4 非授权角色拒绝 | ✅ PASS | support / operator 访问 `GET /admin/v1/admin-users` 实测 403 `FORBIDDEN`；`tests/rbac/test_permission_enforcement.py` 覆盖权限矩阵与越权拦截 |
+| 4.1.5 Token 过期处理 | ✅ PASS | 伪造签名、`exp` 过期、缺 `sub`、账号禁用（登录 403 `ACCOUNT_DISABLED`）四类边界均被拒；`test_auth_boundaries.py` 覆盖 |
 
 ### 4.2 功能测试
 
 | Task | Status | 说明 |
 |---|---|---|
-| 4.2.1 Admin 登录 + 菜单可见性 | ⬜ TODO | super_admin 可见所有菜单 |
-| 4.2.2 按钮权限控制 | ⬜ TODO | 编辑/删除按钮按角色显隐 |
-| 4.2.3 角色切换后权限刷新 | ⬜ TODO | |
-| 4.2.4 密码修改功能 | ⬜ TODO | |
+| 4.2.1 Admin 登录 + 菜单可见性 | ✅ PASS | 四角色实测：admin 9 项全量、support `['/dashboard','/sales','/ai-probe']`、operator `['/dashboard','/resources','/merchandise','/sales','/customers','/site']`；`test_menu_visibility.py` 以 `KNOWN_MENU_PERMISSION_DRIFT` 棘轮约束 |
+| 4.2.2 按钮权限控制 | ✅ PASS | 按钮显隐数据源由 `/auth/me` 权限集驱动，`test_permission_payload.py` 校验权限码载荷与 `checkPermission` 判定；UI 侧 `v-permission` 全量绑定仍由 TM-10 跟进 |
+| 4.2.3 角色切换后权限刷新 | ✅ PASS | 令牌不含权限，每次请求从库取角色；多角色账号 `rbac-e2e-multi` 实测 `/auth/me roles=['support','admin']`，菜单取并集 |
+| 4.2.4 密码修改功能 | ✅ PASS | 超管经 `PUT /admin/v1/admin-users/{id}` 改密后，旧密码登录 401、新密码 200；support 调同接口 403 |
+
+### 4.3 执行记录（2026-12-25）
+
+验证方式：真实链路直连后端 8002（非 mock），临时创建 4 个 E2E 管理员账号（`rbac-e2e-admin/support/operator/multi@test.local`，multi 关联 support+admin 双角色），验证后已全部清理（残留计数 0）。
+
+| 验证项 | 期望 | 实测结果 |
+|---|---|---|
+| 未登录访问 `route/getUserRoutes` | 401 | 401 `UNAUTHORIZED` |
+| admin / support / operator 登录 | 200 + token | 200，均签发 token |
+| admin 菜单快照 | 全量菜单 | `/dashboard,/resources,/merchandise,/sales,/customers,/ai-probe,/site,/system,/content` |
+| support 菜单（admin 之后请求） | 仅自身可见菜单 | `/dashboard,/sales,/ai-probe`（未被 admin 菜单污染） |
+| operator 菜单 | 无 `/system` | `/dashboard,/resources,/merchandise,/sales,/customers,/site` |
+| support / operator 访问 `admin-users` | 403 | 403 `FORBIDDEN` |
+| 多角色账号菜单 | 并集 | 与 admin 快照一致，`/auth/me roles=['support','admin']` |
+| 禁用账号登录 | 拒绝 | 403 `ACCOUNT_DISABLED`；重新启用后 200 |
+| 伪造 JWT | 拒绝 | 401 |
+| 超管改密 | 生效 | 200；旧密码 401、新密码 200 |
+| 非授权改密 | 403 | support 调 `PUT /admin-users/{id}` → 403 `FORBIDDEN` |
+
+自动化补齐：`backend/tests/rbac/` 39 例（认证边界、菜单可见性、权限判定矩阵、权限载荷、路由权限绑定审计）。质量门禁：`pytest` 669 passed / 1 skipped、`ruff check` All checks passed、`mypy` no issues（110 source files）。
+
+### 4.4 审计发现与修复
+
+| 缺陷 | 影响 | 修复 |
+|---|---|---|
+| `_filter_routes_by_roles` 浅拷贝节点后直接 `pop` 共享的 `meta["roles"]` | 污染模块级 `AUTH_ROUTE_TREE`，后续请求按首个请求者的角色过滤，存在跨请求越权菜单泄露 | 复制 `meta` 到 `meta_copy` 后从副本移除，原始路由树保持不可变 |
+| `get_user_routes` 仅取 `admin["role"]`（多角色时为首个角色） | 多角色账号接口已放行但菜单无对应入口 | 改为按 `admin["roles"]` 角色并集过滤 |
 
 ---
 
