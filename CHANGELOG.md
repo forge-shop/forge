@@ -75,7 +75,13 @@
 
 - 新增 `backend/tests/unit/application/test_currency_service.py`（24 例）：币种校验、小数位、四舍五入、换算/反算、严格与宽松结算币种解析
 
+- 新增 `backend/tests/rbac/`（39 例，TM-08）：`test_auth_boundaries.py` 认证边界与令牌生命周期（未登录、伪造/过期令牌、账号禁用、缺 sub）；`test_menu_visibility.py` 四角色菜单可见性与角色隔离，含 `KNOWN_MENU_PERMISSION_DRIFT` 棘轮约束；`test_permission_enforcement.py` 权限判定矩阵与越权拦截；`test_permission_payload.py` `/auth/me` 权限载荷与前端判定数据源；`test_route_permission_audit.py` 静态扫描 `api/admin/v1` 全量路由的 `require_permission` 绑定；`route_matrix.py` 为扫描器，`rbac_support.py` 提供测试替身与账号工厂
+
 ### 修复
+
+**Admin 菜单权限（TM-08）**
+- `_filter_routes_by_roles` 浅拷贝路由节点后直接 `pop` 共享的 `meta["roles"]`，污染模块级 `AUTH_ROUTE_TREE`，后续请求按首个请求者的角色过滤，存在跨请求越权菜单泄露；改为复制 `meta` 到 `meta_copy` 后从副本移除
+- `GET /api/admin/v1/route/getUserRoutes` 仅取 `admin["role"]`（多角色时为首个角色），多角色账号接口已放行但菜单无入口；改为按 `admin["roles"]` 角色并集过滤
 
 **CI**
 - 依赖审计登记 orjson 4 个存量漏洞忽略（PYSEC-2026-4403/4404/4405/4406）：影响至 3.13.0 且上游无修复版本，经 langgraph-sdk / langsmith 传递引入，与本次认证改动无关但阻塞 `test-backend`
