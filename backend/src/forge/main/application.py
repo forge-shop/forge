@@ -94,10 +94,14 @@ try:
 except ImportError:
     pass
 
+# 认证凭据改为 httpOnly Cookie 后，浏览器禁止 `Access-Control-Allow-Origin: *` 与
+# 凭据同时使用；这里按 CORS_ALLOW_ORIGINS 白名单放通，未配置时退化为「跨源只读、
+# 不带凭据」，同源（含 Nitro / nginx 代理）不受影响。
+_CORS_ORIGINS = settings.cors_origin_list
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_CORS_ORIGINS or ["*"],
+    allow_credentials=bool(_CORS_ORIGINS),
     allow_methods=["*"],
     allow_headers=["*"],
 )

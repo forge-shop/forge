@@ -58,6 +58,25 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 30
     refresh_token_expire_days: int = 7
 
+    # 认证 Cookie（TM-06）：浏览器只持有 httpOnly Cookie，前端 JS 不再读取令牌。
+    # secure 留空表示按 app_env 推导（生产 HTTPS 强制 true），本地 HTTP 调试可显式置 false。
+    auth_cookie_secure: bool | None = None
+    # Cookie 作用域：留空表示仅当前域名（不含子域）。多子域共享登录态时填 .example.com。
+    auth_cookie_domain: str = ""
+    # SameSite 策略：lax 阻止跨站 POST 携带 Cookie（CSRF 主防线），同时兼容顶层导航回站。
+    auth_cookie_samesite: str = "lax"
+
+    # 允许携带凭据（Cookie）的跨源来源，逗号分隔，例如
+    # "https://www.example.com,https://admin.example.com"。
+    # 认证凭据改为 Cookie 后，浏览器要求 Access-Control-Allow-Origin 必须是具体来源且
+    # 不能是 "*"，否则带凭据的跨源请求会被拦截；留空表示只放通同源调用（BFF/Nitro 代理场景）。
+    cors_allow_origins: str = ""
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        """解析后的跨源白名单；空列表表示未配置（仅同源可用）。"""
+        return [item.strip() for item in self.cors_allow_origins.split(",") if item.strip()]
+
     @property
     def is_production(self) -> bool:
         """当前是否运行在生产环境。"""

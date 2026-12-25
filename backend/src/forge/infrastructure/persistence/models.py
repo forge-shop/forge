@@ -545,6 +545,30 @@ class ORMUser(Base):
     updated_at = Column(DateTime(timezone=False), nullable=False, server_default="now()")
 
 
+class ORMAuthRefreshToken(Base):
+    """C 端 refresh token 台账（TM-05）。
+
+    仅保存 refresh token 的 ``jti`` 与元数据，不落令牌原文：
+    - ``jti`` 唯一，配合 JWT 内的 ``jti`` 声明做白名单校验；
+    - ``revoked_at`` 非空表示已轮换 / 已登出；再次使用即判定重放；
+    - ``replaced_by`` 串联轮换链，便于审计会话族。
+    """
+
+    __tablename__ = "auth_refresh_tokens"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default="gen_random_uuid()")
+    jti = Column(String(64), nullable=False, unique=True, index=True)
+    user_id = Column(UUID(as_uuid=True), nullable=False, index=True)
+    email = Column(String(320), nullable=False)
+    role = Column(String(20), nullable=False, default="customer")
+    expires_at = Column(DateTime(timezone=False), nullable=False)
+    revoked_at = Column(DateTime(timezone=False), nullable=True)
+    replaced_by = Column(String(64), nullable=True)
+    user_agent = Column(String(300), nullable=True)
+    ip = Column(String(64), nullable=True)
+    created_at = Column(DateTime(timezone=False), nullable=False, server_default="now()")
+
+
 class ORMPetProfile(Base):
     """C 端宠物档案（映射 pet_profiles 表，migration 已建）。"""
 
