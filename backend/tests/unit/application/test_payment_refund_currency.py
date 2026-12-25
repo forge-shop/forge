@@ -90,9 +90,7 @@ def _stripe(handler: Any) -> StripeChannel:
         ("JPY", Decimal("1000"), "1000"),  # 零小数位币种不做 *100
     ],
 )
-async def test_stripe_refund_uses_order_currency_amount(
-    currency: str, amount: Decimal, expected_minor: str
-) -> None:
+async def test_stripe_refund_uses_order_currency_amount(currency: str, amount: Decimal, expected_minor: str) -> None:
     captured: dict[str, Any] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
