@@ -807,7 +807,7 @@ X-Signature: <stripe-signature>
 **Handled Events**:
 - `checkout.session.completed` → 支付成功，更新订单状态
 - `invoice.paid` → 订阅付款成功
-- `charge.refunded` → 退款
+- `charge.refunded` → 退款（退款金额与币种以订单快照 `order.currency` 为准，渠道层按该币种换算与校验；非法币种或渠道不支持的币种抛 `CURRENCY_UNSUPPORTED`，见 §10 与 `docs/payment-stripe-integration.md` §9，TM-14）
 
 **幂等语义（TM-03）**：验签通过后按 `(channel, event_id)` 在 `payment_webhook_events` 原子认领，认领失败（重复投递 / 正在处理 / 已终态）直接返回 200 且 `duplicate=true`，不重复执行业务副作用；`failed` 状态允许渠道重投重试，`processing` 超过 5 分钟视为陈旧可被重新认领。
 

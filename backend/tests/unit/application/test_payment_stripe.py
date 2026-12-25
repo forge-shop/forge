@@ -169,7 +169,7 @@ async def test_refund_posts_payment_intent() -> None:
         captured["form"] = dict(httpx.QueryParams(request.content.decode()))
         return httpx.Response(200, json={"id": "re_test_1"})
 
-    result = await _channel(handler).refund("pi_test_777", Decimal("50.00"), "damaged item")
+    result = await _channel(handler).refund("pi_test_777", Decimal("50.00"), "USD", reason="damaged item")
 
     assert captured["url"] == "https://api.stripe.test/v1/refunds"
     assert captured["form"]["payment_intent"] == "pi_test_777"
@@ -182,7 +182,7 @@ async def test_refund_failure_returns_error_result() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(402, json={"error": {"message": "charge has already been refunded"}})
 
-    result = await _channel(handler).refund("pi_test_777", Decimal("50.00"))
+    result = await _channel(handler).refund("pi_test_777", Decimal("50.00"), "USD")
 
     assert result.success is False
     assert result.error_code == "STRIPE_REFUND_FAILED"

@@ -59,6 +59,7 @@ from forge.application.services.payment_gateway import (
     PaymentSession,
     RefundResult,
     WebhookEvent,
+    normalize_refund_currency,
 )
 from forge.application.services.payment_spec import ChannelSpec, CredentialField
 
@@ -388,11 +389,24 @@ class StripeChannel(PaymentChannel):
                 },
             )
 
-    async def refund(self, transaction_id: str, amount: Decimal, reason: str | None = None) -> RefundResult:
+    async def refund(
+        self,
+        transaction_id: str,
+        amount: Decimal,
+        currency: str,
+        *,
+        reason: str | None = None,
+    ) -> RefundResult:
         self._require_credentials()
+        code = normalize_refund_currency(currency)
+        if code not in self.capabilities.supported_currencies:
+            raise APIError(
+                ErrorCode.CURRENCY_UNSUPPORTED,
+                message=f"Currency '{code}' is not supported by the Stripe channel.",
+            )
         payload: dict[str, Any] = {"payment_intent": transaction_id}
         if amount and amount > 0:
-            payload["amount"] = self._to_minor_units(amount, "USD")
+            payload["amount"] = self._to_minor_units(amount, code)
         if reason:
             payload["metadata"] = {"reason": reason[:200]}
         async with self._client() as client:

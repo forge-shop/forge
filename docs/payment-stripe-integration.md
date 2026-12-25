@@ -126,3 +126,12 @@ cd D:\codeRepo\forge\backend; uv run pytest tests/unit/application/test_payment_
 | TM-02 税费 | 可以，但需额外配置 Stripe Tax sandbox registration（test mode ≠ Tax sandbox） | 同上凭证 + Tax sandbox registration |
 | TM-04 多币种 | 部分可以：Stripe 多币种 Checkout / 汇率展示可在 sandbox 验证；但汇率来源、换算口径、快照落库属本地业务设计 | 需先定汇率 provider（如 ECB / 自建汇率表） |
 
+
+## 9. 退款币种来源（TM-14）
+
+- 协议：`PaymentChannel.refund(transaction_id, amount, currency, *, reason=None)`，`currency` 为**必填位置参数**（无默认值），调用方必须传入订单快照币种，不允许隐式回落 `USD`。
+- 校验：`payment_gateway.normalize_refund_currency()` 统一做 ISO-4217 三字母大写归一，非法值抛 `CURRENCY_UNSUPPORTED`，且在发起任何渠道网络请求**之前**完成。
+- Stripe：`_to_minor_units(amount, code)` 按订单币种换算（JPY 等零小数位币种按 1:1），并校验 `code ∈ capabilities.supported_currencies`，超范围直接拒绝；退款请求体仍只带 `payment_intent`，币种由原支付意图决定。
+- PayPal：`POST /v2/payments/captures/{id}/refund` 请求体 `amount.currency_code` 由订单币种填充，不再写死 `USD`。
+- 现状：API 层退款仍走人工确认 + `credit_memo_no`（D3 未决），`src` 内暂无 `refund(` 调用点；本次仅修正渠道层币种来源并锁定回归，接线时直接传订单 `currency` 即可。
+- 回归：`backend/tests/unit/application/test_payment_refund_currency.py`（15 例）。
