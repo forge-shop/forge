@@ -37,6 +37,7 @@ from forge.application.services.payment_gateway import (
     PaymentSession,
     RefundResult,
     WebhookEvent,
+    normalize_refund_currency,
 )
 from forge.application.services.payment_spec import ChannelSpec, CredentialField
 
@@ -264,10 +265,18 @@ class PayPalChannel(PaymentChannel):
                 },
             )
 
-    async def refund(self, transaction_id: str, amount: Decimal, reason: str | None = None) -> RefundResult:
+    async def refund(
+        self,
+        transaction_id: str,
+        amount: Decimal,
+        currency: str,
+        *,
+        reason: str | None = None,
+    ) -> RefundResult:
         self._require_credentials()
+        code = normalize_refund_currency(currency)
         body: dict[str, Any] = {
-            "amount": {"value": self._amount_str(amount), "currency_code": "USD"},
+            "amount": {"value": self._amount_str(amount), "currency_code": code},
         }
         if reason:
             body["note_to_payer"] = reason

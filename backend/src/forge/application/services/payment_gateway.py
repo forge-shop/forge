@@ -40,6 +40,22 @@ from typing import Any
 from forge.api.errors import APIError, ErrorCode
 from forge.application.services.payment_spec import ChannelSpec
 
+
+def normalize_refund_currency(currency: str | None) -> str:
+    """校验退款币种（ISO-4217 三字母大写）。
+
+    退款严禁使用默认币种：历史实现把 ``USD`` 写死，非美元订单在渠道侧必然
+    失败或退错币种（TM-14）。调用方必须传入订单/会话快照上记录的币种。
+    """
+    code = str(currency or "").strip().upper()
+    if len(code) != 3 or not code.isalpha():
+        raise APIError(
+            ErrorCode.CURRENCY_UNSUPPORTED,
+            message=f"Currency '{currency}' is not a valid ISO-4217 code.",
+        )
+    return code
+
+
 # ---------------------------------------------------------------------------
 # Domain DTOs (unified, channel-agnostic)
 # ---------------------------------------------------------------------------
@@ -199,7 +215,21 @@ class PaymentChannel(ABC):
     async def capture(self, session_id: str, **ctx: Any) -> CaptureResult: ...
 
     @abstractmethod
-    async def refund(self, transaction_id: str, amount: Decimal, reason: str | None = None) -> RefundResult: ...
+    async def refund(
+        self,
+        transaction_id: str,
+        amount: Decimal,
+        currency: str,
+        *,
+        reason: str | None = None,
+    ) -> RefundResult:
+        """Refund a captured payment in the order snapshot currency.
+
+        ``currency`` is mandatory on purpose: refunds used to hardcode ``USD``,
+        which silently broke every non-USD order at the provider side (TM-14).
+        Callers must pass the currency captured on the order/session snapshot.
+        """
+        ...
 
     @abstractmethod
     async def handle_webhook(
@@ -318,7 +348,15 @@ class MockPaymentChannel(PaymentChannel):
             status="paid",
         )
 
-    async def refund(self, transaction_id: str, amount: Decimal, reason: str | None = None) -> RefundResult:
+    async def refund(
+        self,
+        transaction_id: str,
+        amount: Decimal,
+        currency: str,
+        *,
+        reason: str | None = None,
+    ) -> RefundResult:
+        normalize_refund_currency(currency)  # 与真实渠道保持同一币种校验口径
         return RefundResult(success=True, transaction_id=transaction_id, refund_id=f"ref_mock_{secrets.token_hex(8)}")
 
     async def handle_webhook(
