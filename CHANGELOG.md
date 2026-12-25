@@ -167,6 +167,8 @@
 - backend `mypy` 检查范围由 `src/` 扩为全量 `.`（含根级脚本与 `scripts/`），避免根级死代码逃过 CI
 - CI `test-backend` 新增 `ruff format --check` 步骤，对齐 DEV-RULES §13.1 三连门禁
 - 依赖审计修复：解决 `pip-audit` / `pnpm audit` 阻塞 CI 的漏洞项
+- 门户依赖审计豁免 `domutils` 两条 high advisory（`GHSA-42h4-gpjh-8xhf` / `GHSA-67qx-9g9r-35qr`）：`portal-web/pnpm-workspace.yaml` 登记临时豁免并注明 ESM-only 技术债（PR #122，`ac6bc51`）
+- admin 依赖覆盖 `axios@^1` 由 `1.20.0` 提升至 `1.21.0`，消除原型污染导致 unsubscribe 崩溃的高危漏洞（`admin/pnpm-workspace.yaml`、`admin/pnpm-lock.yaml`，PR #123，`8985885`）
 - gitleaks diff 扫描跳过已删除行，避免密钥扫描误报
 - pre-commit 自动切换到合规 node 版本；admin 设置页统一 UTF-8 保存
 
@@ -174,6 +176,8 @@
 - 代理端口从 v2rayN 配置动态读取，禁止写死
 - 固化 gvproxy usermode 端口转发失效的 NAT 修复方案
 - DEV-RULES 新增 §18–§24：admin 请求层自愈兜底、方案行业对标评审、admin 页面冻结观测、重建范围纪律、拖拽组件插槽规范、Podman Machine 运维基线、运行态版本一致性
+- DEV-RULES 新增 §27 / §27.5：Git 仓库元数据损坏（`packed-refs` BOM/CRLF、孤立 peel 行、`refs` 不落盘）与死锁残留（0 字节 `*.lock` 致 `update-ref` / `reset` / `fetch` 返回 0 却不落盘）的排查与修复铁律；`docs/DEV-RULES-INDEX.md` 同步映射
+- `scripts/merge-dev.ps1` 推送后同步校验加固：清理死锁 + 显式 refspec fetch + `git ls-remote` 远端真值复核，消除引用层故障下的 `Push not synced` 误报
 
 ### 移除
 
