@@ -3,8 +3,8 @@ import { useI18n } from 'vue-i18n';
 import { ref, computed, onMounted, h } from 'vue';
 import { NButton, NDataTable, NInput, NModal, NForm, NFormItem, NPopconfirm, NSelect, NSpace, NTag } from 'naive-ui';
 import { get, post, patch, del } from '@/service/api/helper';
-import { useAuthStore } from '@/store/modules/auth';
 import type { DataTableColumns } from 'naive-ui';
+import { usePermission } from '@/plugins/permission';
 
 const loading = ref(false);
 const shipments = ref<any[]>([]);
@@ -13,7 +13,7 @@ const page = ref(1);
 const pageSize = ref(20);
 const statusFilter = ref<string | null>(null);
 const keyword = ref('');
-const authStore = useAuthStore();
+const { can } = usePermission();
 const checkedKeys = ref<string[]>([]);
 const archiving = ref(false);
 const showModal = ref(false);
@@ -59,10 +59,7 @@ function switchView(value: string) {
 }
 
 /** 归档（后台删除）入口仅对持有 shipments:archive 的角色渲染；super_admin 走权限通配 '*' */
-const canArchive = computed(() => {
-  const perms = authStore.userInfo.permissions || [];
-  return perms.includes('*') || perms.includes('shipments:archive');
-});
+const canArchive = computed(() => can('shipments:archive'));
 
 const columns: DataTableColumns<any> = [
   { title: t('page.orders.orderNumber'), key: 'id', render: row => (row.id || '').slice(0, 8) },

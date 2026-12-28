@@ -964,7 +964,7 @@ function removeTranslation(k: string) {
       <div class="mb-4 flex items-center gap-2 border-b border-gray-100 border-solid pb-3 dark:border-gray-700">
         <SvgIcon icon="mdi:cog-outline" class="text-18px text-green-600" />
         <span class="font-semibold">{{ configLabel }}</span>
-        <NButton size="tiny" type="primary" class="ml-auto" :loading="saving" @click="handleSaveSiteConfig">
+        <NButton v-permission="'site_config:manage'" size="tiny" type="primary" class="ml-auto" :loading="saving" @click="handleSaveSiteConfig">
           保存站点配置
         </NButton>
       </div>

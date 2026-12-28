@@ -184,7 +184,7 @@ onMounted(() => {
         @keyup.enter="fetch"
       />
       <NButton size="small" @click="fetch">搜索</NButton>
-      <NButton type="primary" size="small" @click="openCreateModal">+ 新增角色</NButton>
+      <NButton v-permission="'admin_roles:manage'" type="primary" size="small" @click="openCreateModal">+ 新增角色</NButton>
     </div>
 
     <!-- Table -->
@@ -235,7 +235,7 @@ onMounted(() => {
       <template #footer>
         <NSpace justify="end">
           <NButton @click="closeForm">取消</NButton>
-          <NButton type="primary" :loading="formLoading" @click="submitForm">
+          <NButton v-permission="'admin_roles:manage'" type="primary" :loading="formLoading" @click="submitForm">
             {{ formRole?.id ? '保存' : '创建' }}
           </NButton>
         </NSpace>

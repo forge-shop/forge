@@ -299,7 +299,7 @@ onMounted(() => {
         <div class="flex flex-col gap-4 pt-2">
           <div class="flex justify-between items-center">
             <span class="text-sm text-[var(--n-text-color-3)]">{{ rules.length }} rule(s)</span>
-            <NButton type="primary" size="small" @click="openRuleModal()">{{ $t('page.pricing.addRule') }}</NButton>
+            <NButton v-permission="'pricing:manage'" type="primary" size="small" @click="openRuleModal()">{{ $t('page.pricing.addRule') }}</NButton>
           </div>
           <NDataTable :columns="ruleColumns" :data="rules" :bordered="false" size="small" />
         </div>
@@ -311,7 +311,7 @@ onMounted(() => {
             <span class="text-sm text-[var(--n-text-color-3)]">
               {{ $t('page.pricing.promoCount', { count: promotions.length }) }}
             </span>
-            <NButton type="primary" size="small" @click="openPromoModal()">{{ $t('common.add') }}</NButton>
+            <NButton v-permission="'pricing:manage'" type="primary" size="small" @click="openPromoModal()">{{ $t('common.add') }}</NButton>
           </div>
           <NDataTable :columns="promoColumns" :data="promotions" :bordered="false" size="small" />
         </div>
@@ -363,7 +363,7 @@ onMounted(() => {
       <template #footer>
         <NSpace justify="end">
           <NButton @click="showRuleModal = false">{{ $t('common.cancel') }}</NButton>
-          <NButton type="primary" :loading="modalLoading" @click="saveRule">{{ $t('common.save') }}</NButton>
+          <NButton v-permission="'pricing:manage'" type="primary" :loading="modalLoading" @click="saveRule">{{ $t('common.save') }}</NButton>
         </NSpace>
       </template>
     </NModal>
@@ -389,7 +389,7 @@ onMounted(() => {
       <template #footer>
         <NSpace justify="end">
           <NButton @click="showPromoModal = false">{{ $t('common.cancel') }}</NButton>
-          <NButton type="primary" :loading="modalLoading" @click="savePromo">{{ $t('common.save') }}</NButton>
+          <NButton v-permission="'pricing:manage'" type="primary" :loading="modalLoading" @click="savePromo">{{ $t('common.save') }}</NButton>
         </NSpace>
       </template>
     </NModal>

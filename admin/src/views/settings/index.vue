@@ -178,10 +178,10 @@ onMounted(async () => {
           </NAlert>
 
           <div class="flex items-center gap-2 mt-3">
-            <NButton type="primary" size="small" :loading="menuSaving" @click="saveMenuOrder">
+            <NButton v-permission="'settings:manage'" type="primary" size="small" :loading="menuSaving" @click="saveMenuOrder">
               {{ $t('page.settings.saveMenuOrder') }}
             </NButton>
-            <NButton size="small" :loading="menuSaving" @click="resetMenuOrder">
+            <NButton v-permission="'settings:manage'" size="small" :loading="menuSaving" @click="resetMenuOrder">
               {{ $t('page.settings.resetMenuOrder') }}
             </NButton>
           </div>
@@ -206,7 +206,7 @@ onMounted(async () => {
     </div>
 
     <div class="flex justify-end">
-      <NButton type="primary" :loading="saving" @click="saveAll">{{ $t('page.settings.saveAllSettings') }}</NButton>
+      <NButton v-permission="'settings:manage'" type="primary" :loading="saving" @click="saveAll">{{ $t('page.settings.saveAllSettings') }}</NButton>
     </div>
   </div>
 </template>

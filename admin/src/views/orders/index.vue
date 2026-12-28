@@ -22,9 +22,11 @@ import { get, post, del } from '@/service/api/helper';
 import { localStg } from '@/utils/storage';
 import { useAuthStore } from '@/store/modules/auth';
 import type { DataTableColumns } from 'naive-ui';
+import { usePermission } from '@/plugins/permission';
 
 const router = useRouter();
 const authStore = useAuthStore();
+const { can } = usePermission();
 const { t } = useI18n();
 const message = useMessage();
 const loading = ref(false);
@@ -111,10 +113,7 @@ function openCustomer(row: any) {
 }
 
 /** 归档（后台删除）入口仅对持有 orders:archive 的角色渲染；super_admin 走权限通配 '*' */
-const canArchive = computed(() => {
-  const perms = authStore.userInfo.permissions || [];
-  return perms.includes('*') || perms.includes('orders:archive');
-});
+const canArchive = computed(() => can('orders:archive'));
 
 /** 列表视图：默认仅看进行中记录；切到「已归档」时列出 admin_archived_at 已置位的记录 */
 const archivedView = ref(false);

@@ -21,18 +21,13 @@ import {
 } from 'naive-ui';
 import type { DataTableColumns } from 'naive-ui';
 import { del, get, post, put } from '@/service/api/helper';
-import { useAuthStore } from '@/store/modules/auth';
+import { usePermission } from '@/plugins/permission';
 
-const authStore = useAuthStore();
 const route = useRoute();
 const { t } = useI18n();
 const message = useMessage();
 
-const can = (perm: string) => {
-  const perms = authStore.userInfo.permissions || [];
-  // super_admin 通配符：permissions 含 '*' 时放行任意权限码
-  return perms.includes('*') || perms.includes(perm);
-};
+const { can } = usePermission();
 const canManage = computed(() => can('users:manage'));
 
 const loading = ref(false);
@@ -359,7 +354,7 @@ onMounted(async () => {
       <template #footer>
         <NSpace justify="end">
           <NButton @click="formShow = false">{{ $t('common.cancel') }}</NButton>
-          <NButton type="primary" :loading="formSaving" @click="submitForm">{{ $t('common.save') }}</NButton>
+          <NButton v-permission="'users:manage'" type="primary" :loading="formSaving" @click="submitForm">{{ $t('common.save') }}</NButton>
         </NSpace>
       </template>
     </NModal>
@@ -385,7 +380,7 @@ onMounted(async () => {
       <template #footer>
         <NSpace justify="end">
           <NButton @click="resetUser = null">{{ $t('common.cancel') }}</NButton>
-          <NButton type="primary" :loading="resetSaving" @click="submitReset">{{ $t('common.confirm') }}</NButton>
+          <NButton v-permission="'users:manage'" type="primary" :loading="resetSaving" @click="submitReset">{{ $t('common.confirm') }}</NButton>
         </NSpace>
       </template>
     </NModal>
@@ -398,12 +393,12 @@ onMounted(async () => {
         </div>
         <template v-else-if="detail">
           <div v-if="canManage" class="mb-4 flex flex-wrap items-center justify-end gap-2">
-            <NButton size="small" @click="openEdit(detail)">{{ $t('page.users.edit') }}</NButton>
-            <NButton size="small" :type="detail.is_active ? 'warning' : 'success'" @click="toggleFreeze(detail)">
+            <NButton v-permission="'users:manage'" size="small" @click="openEdit(detail)">{{ $t('page.users.edit') }}</NButton>
+            <NButton v-permission="'users:manage'" size="small" :type="detail.is_active ? 'warning' : 'success'" @click="toggleFreeze(detail)">
               {{ detail.is_active ? $t('page.users.freeze') : $t('page.users.unfreeze') }}
             </NButton>
-            <NButton size="small" @click="openReset(detail)">{{ $t('page.users.resetPassword') }}</NButton>
-            <NButton size="small" type="error" @click="remove(detail)">{{ $t('page.users.delete') }}</NButton>
+            <NButton v-permission="'users:manage'" size="small" @click="openReset(detail)">{{ $t('page.users.resetPassword') }}</NButton>
+            <NButton v-permission="'users:manage'" size="small" type="error" @click="remove(detail)">{{ $t('page.users.delete') }}</NButton>
           </div>
 
           <NDescriptions :column="1" bordered size="small" class="mb-4">
