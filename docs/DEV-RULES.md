@@ -1323,6 +1323,31 @@ Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
 
 ---
 
+## 25.6 脚本写入仓库文件时的字节换行纪律（强制）
+
+> **背景（TM-16 复盘）**：PR #134 通过 GitHub API 上传工作区文件字节时，本机工作区文件为 CRLF，API 以二进制方式直接落盘到仓库存储层。仓库原有文件均为 LF；上传完成后仓库内四个文档整文件翻转成 CRLF，导致后续 `git diff dev HEAD` 显示数千行无意义改动、分支净改动失真。根因：**GitHub API / 脚本直传的是工作区原始字节，未做 LF/CRLF 转换**。判定为稳定复现——同一组合条件必现整文件翻转。规则：凡经 GitHub API 或脚本写入仓库文件的通道，必须以仓库存储字节为准（LF），不得把带 `\r\n` 的工作区字节直接传入 API。
+
+1. **上传前统一转 LF**：经 `gh api` 或脚本向仓库写文档时，读取工作区内容后立即做 `CRLF → LF` 转换再传参，禁止原样透传。PowerShell 示例：
+   ```powershell
+   $content = Get-Content .\docs\xxx.md -Raw -Encoding UTF8
+   $lf = ($content -replace "\r\n", "`n")
+   # 再将 $lf 作为 body 传给 gh api PUT/PATCH …
+   ```
+   bat 中可先生成临时 LF 副本：`powershell -NoProfile -Command "$c=[System.IO.File]::ReadAllText('.\\docs\\xxx.md'); $c=$c.Replace(\"`r`n\",\"`n\"); [System.IO.File]::WriteAllText('temp\\\xxx.lf.txt',$c,[Text.UTF8Encoding]::new($false))"`，之后提交该副本而非源文件。
+2. **优先复用已知的 LF 模板**：若修改对象是已有 LF 格式的文档（如本项目的 `docs/DEV-RULES.md`、`docs/API-REFERENCE.md`），可直接在本地编辑时保持 LF（VS Code 状态栏选 LF 或 `git config core.autocrlf input` 临时生效），避免额外转换步骤出错。
+3. **批量/自动化场景加校验**：涉及多文件写入时，先抽取任意一个已知 LF 的跟踪文件（如 `docs/DEV-RULES.md`）做仓库基准抽检：`git ls-tree HEAD -- docs/DEV-RULES.md | git cat-file blob > temp\_check.lf`，再用 `Select-String "`r"` 统计其 `\r` 数量应为 0；非 0 说明仓库本身已是 CRLF，应改用对应策略。**禁止**在未确认仓库基准的情况下盲目转换。
+4. **写操作后回读验证**：API 返回成功后，立即用 `git show HEAD:<路径> | Select-String "\r"` 抽查目标文件是否仍含 `\r`；发现含 `\r` 即视为失败，需重新走第 1 条转换流程。
+
+**禁止事项**：
+
+- **禁止**将工作区的 CRLF 字节不经转换直接传给 GitHub API 或任何写仓库的脚本
+- **禁止**凭"文件能打开"判断写入成功——必须复查仓库实际字节
+- **禁止**跳过 LF 校验就合并分支或打 tag
+
+**反例（2026-12-28）**：TM-16 PR #134 经 GitHub API 直传工作区字节 → 仓库内 `CHANGELOG.md`、`TODO-MASTER.md`、`REQUIREMENT-ADMIN.md`、`DEVELOPMENT-LOG.md` 全部由 LF 翻转为 CRLF，`git diff dev HEAD` 报出上千行无意义改动；修复方式为从 `HEAD` 检出原始 LF 版本并重写四文件（见 `temp/fix_eol*.py`）。同轮诊断表明核心问题不在权限，而在「工作区 CRLF × API 二进制落盘」这一固定组合。
+
+---
+
 ## 26. 文档 · 待办 · CHANGELOG 自动同步（强制）
 
 ### 26.1 触发时机
