@@ -1269,6 +1269,7 @@ admin / portal 重建后，旧标签页持有的是**指向旧容器的失效连
 5. **只读查询可在会话 shell 执行**：`status` / `log` / `diff` / `show` / `rev-parse` / `ls-tree` / `fsck --no-progress` / `branch --show-current` 不改变引用，可直接跑；但合并、推送的结论判定必须以独立进程复核结果为准。
 6. **远端操作先取代理**：`fetch` / `push` / `gh` 前按 §1.6 用 `scripts/get-proxy-port.ps1` 动态取端口并确认 listener OK，禁止写死端口。
 7. **禁止绕过**：不得用 Base64 / 编码脚本规避上述通道要求；批处理与日志统一放 `temp/`（§12）。
+8. **通道脚本纯 ASCII**：`temp/*.bat` / `temp/*.ps1` 不得含中文字面量（含注释、`Write-Host` 与内联标题）。中文标题 / 正文 / 提交信息一律外置为 UTF-8 文件，脚本内用 `Get-Content -Raw -Encoding UTF8`、`--body-file` 或 `git commit -F` 读取。原因与处置详见 §25.5。
 
 ### 25.2 标准模板
 
@@ -1299,6 +1300,26 @@ Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
 ### 25.4 反例（2026-12-19）
 
 `git update-ref refs/heads/_verify/a/b <sha>` 在会话 shell 返回 `rc=0` 且无任何报错，但 `Test-Path .git\refs\heads\_verify\a\b` 为 False；同一条命令经 WMI 独立进程执行后该引用真实存在。当时误判方向指向"仓库损坏 / Git bug"，实际根因是执行通道。
+
+### 25.5 脚本编码与中文载荷处置（2026-12-28 补，强制）
+
+> **背景（TM-10 复盘）**：`temp/pr_tm10.bat` 与 `temp/pr_tm10.ps1` 内写有中文字面量（PR 标题、`Write-Host` 中文），执行后日志文件完全没有生成、`.ps1` 报 `CLIXML` 语法解析错误、退出码未落盘。根因：**UTF-8 无 BOM 的脚本被 PowerShell 5.1 按系统 ANSI（GBK）解析**，中文多字节序列破坏语法，脚本在第一条语句之前即失败。判定为**稳定复现**（同形态至少 2 次，脚本连首行日志都没写出）。改法：通道脚本保留纯 ASCII，中文载荷外置到 UTF-8 文件。
+
+1. **通道脚本纯 ASCII**：`temp/*.bat` / `temp/*.ps1` 内禁止出现任何非 ASCII 字符——包括注释、`Write-Host` 提示语、内联 JSON 与标题字符串。需要中文说明时写在 UTF-8 文件里，不写在脚本里。
+2. **中文载荷必须外置**：PR 标题 / 正文、commit message、评审意见等中文内容写入 UTF-8 文件（如 `temp/pr_title.txt`、`temp/commitmsg.txt`），脚本内用 `Get-Content <path> -Raw -Encoding UTF8` 读取，或改用 `gh pr create --body-file`、`git commit -F`。
+3. **落盘编码显式声明**：`Set-Content` / `Out-File` 一律带 `-Encoding UTF8`；bat 内需要读中文文本时先 `chcp 65001`，或改为由 PowerShell 读取后传参，禁止依赖默认代码页。
+4. **退出码必须紧随命令**：`echo RC=%ERRORLEVEL%`（bat）必须在对应命令执行后**立即**输出，不得放到脚本末尾统一输出——否则中间命令的退出码会被后续命令覆盖。
+5. **日志缺失即视为未执行**：脚本执行后先确认日志文件存在且含退出码，再按 §25.1 第 4 条回读 ref。日志未生成时，判定为"脚本未执行"，**不得**认定"命令已成功"。同理，进度流 / `CLIXML` 包裹的输出不可作为成功判定依据，须以 `cmd /c "<cmd> > <log> 2>&1 & echo RC=%errorlevel%"` 形式取纯文本日志。
+6. **编码类失败不重试**：脚本编码与代码页不匹配是**确定性失败**，重跑同一脚本不会变好。命中症状（无日志 / 语法错 / 中文乱码）时直接按第 1–2 条改写脚本，禁止换机器、清缓存或反复重试。
+
+**禁止事项**：
+
+- **禁止**在 bat / ps1 内内联中文标题、正文、提交信息与提示语
+- **禁止**用 `> nul` 或静默重定向抹去脚本输出
+- **禁止**在日志缺失时凭记忆宣布"命令已执行"
+- **禁止**把编码不匹配当成偶发问题、靠重试掩盖
+
+**反例（2026-12-28）**：`temp/pr_tm10.bat` 含中文 PR 标题 → 执行后 `temp/pr_tm10.log` 未生成、无退出码；`temp/pr_tm10.ps1` 含中文 `Write-Host` → 报 `CLIXML` 解析错误。改为纯 ASCII 的 `temp/pr_tm10b.ps1` + 中文标题存 `temp/pr_title.txt`（`-Raw -Encoding UTF8` 读取）后一次成功。同轮 `git commit` 因 CLIXML 进度流包裹输出被误判为失败，改用 `cmd /c "... > temp\commit.log 2>&1 & echo RC=%errorlevel%"` 后判定可靠。
 
 ---
 
