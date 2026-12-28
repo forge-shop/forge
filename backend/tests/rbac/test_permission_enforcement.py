@@ -24,13 +24,8 @@ PREFIXES = module_prefixes()
 ROUTE_CODES = sorted(permission_codes(scan_routes()))
 ROLES_UNDER_TEST = ["admin", "operator", "support", "super_admin"]
 SEED = {role: set(seed_role_permissions(role)) for role in ROLE_PERMISSIONS}
-SUPER_ADMIN_ONLY = {
-    "content:manage",
-    "exchange_rate:view",
-    "exchange_rate:manage",
-    "orders:manage",
-    "resources:manage",
-}
+# TM-16 补齐后：全部在用权限码均已进入静态种子矩阵，不再存在「仅超管可达」的缺口。
+SUPER_ADMIN_ONLY: set[str] = set()
 
 ClientFactory = Callable[[FakeSession], TestClient]
 AuthFactory = Callable[..., tuple[TestClient, str]]
