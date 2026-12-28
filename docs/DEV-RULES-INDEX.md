@@ -32,14 +32,14 @@
 | portal-web 前端修改 | §2、§3.1、§8、§11、§13.1、§13.1.1 | 类型检查以容器内 vue-tsc 为准；HMR 覆盖范围判断 |
 | 数据库变更 / migration | §14.1、§14.2、§15 | 容器内执行 alembic、变更前备份、失败回滚 |
 | 容器重建 / 部署 / 环境操作 | §2、§3、§16、§21、§23、§24 | 先查 INFRA-BASELINE；重建范围核对；访问统一走 127.0.0.1:8080；machine 存储排除系统盘、重建前备份；切分支等同改运行态，须重启验证 |
-| 合并 dev / 发布 / 打 tag | §1.3、§1.4、§1.5、§1.6、§14.4、§15.1、§25、§27 | 先 CI 健康 → 用户验证通过 → 脚本合并；CI 查询优先 gh CLI；DoD 逐条满足；git 写操作走独立进程（§25）；fetch/push 报 refspec 不匹配或 broken name 先按 §27 修元数据 |
+| 合并 dev / 发布 / 打 tag | §1.3、§1.4、§1.5、§1.6、§14.4、§15.1、§25、§27 | 先 CI 健康 → 用户验证通过 → 脚本合并；CI 查询优先 gh CLI；DoD 逐条满足；git 写操作走独立进程（§25）；**通道脚本必须纯 ASCII，中文标题/正文外置 UTF-8 文件（§25.5）**；fetch/push 报 refspec 不匹配或 broken name 先按 §27 修元数据 |
 | Bug 排查 / 故障定位 | §8、§10、§11、§18、§20、§22、§24、§27、§28 | 工作区神圣、先证明问题存在；接口 404「请求的内容不存在」先查运行态版本错位（§24）；Git 引用异常按 §27 分层排查；**故障收尾必须完成 §28 双问**（偶发/稳定复现判定 + 规则归纳落点）；冻结/自愈/插槽专项 |
 | Git 引用 / 仓库元数据异常（fetch 报 `unexpected line in packed-refs`、push 报 `src refspec ... does not match any`、`broken name`、`commit (initial)` 孤儿根提交、`update-ref`/`reset`/`fetch` 返回 0 却不落盘、脚本误报 `Push not synced`） | §8、§12、§25、§27（含 §27.5） | 先分层判定对象库（fsck）与引用层（for-each-ref），再查 packed-refs 的 CRLF / BOM / 孤立 `^` 行与 0 字节锁文件；`packed-refs` mtime 落后于最近 fetch/push 时按 §27.5 处置死锁残留，远端以 `ls-remote` 为准，禁止重跑 merge 脚本或 `reset --hard`；索引重建用 `git read-tree HEAD`，避免 `git reset` 触发引用层异常 |
 | 方案设计 / 行业对标评审 | §19 | 方案必须先对标权威实践再定稿，输出对比表 |
 | 文档 / 规则更新 | §6、§7、§17、§26、§28 | 禁止 AIGC 水印；**改规则必改本索引（§7.5）**；规则条目来源须经 §28 双问判定（偶发/稳定复现 + 可归纳性）；产出物 yyb-product 声明 |
 | 功能交付 / 批次收尾（合入 dev 或阶段性完工） | §26 | 同一次任务内同步 CHANGELOG / TODO-MASTER / 受影响设计文档；未完成项写进度、阻塞分类与后续规划 |
 | 会话启动 / 任务交接 | §9 | git 状态校验清单逐条执行 |
-| 提交代码（通用） | §13.1、§13.2、§15.2、§25 | 质量门槛 + Git Hooks（hook 自带 node 版本守卫）+ Conventional Commits；写操作走独立进程 |
+| 提交代码（通用） | §13.1、§13.2、§15.2、§25 | 质量门槛 + Git Hooks（hook 自带 node 版本守卫）+ Conventional Commits；写操作走独立进程；**提交信息写 UTF-8 文件用 `git commit -F`，脚本内不得内联中文（§25.5）** |
 
 ---
 
@@ -60,3 +60,4 @@
 | 2026-12-25 | 新增 §27.5「复发形态：死锁残留导致 ref 写入静默失效」：固化同日复发时 `update-ref` / `reset` / `fetch` 返回 0 却无落盘、`merge-dev.ps1` 误报 `Push not synced`、`git switch -c` 造成 unborn HEAD 与 880 条 `A` 索引的根因（0 字节 `AUTO_MERGE.lock` / `packed-refs.lock` / `objects/maintenance.lock` 反复生成）＋处置序（清死锁 → 关闭自动维护 → 显式 refspec fetch → `pack-refs --all --prune` 固化 → `rev-parse` / `ls-remote` 复核）＋远端为准、禁止 `reset --hard`、索引重建用 `read-tree`、`merge-dev.ps1` 校验加固；映射「Git 引用 / 仓库元数据异常」补充 §27.5 |
 | 2026-12-25 | 新增 §28「故障复盘双问：偶发判定与规则归纳（强制）」：任何故障处理完成后必须完成两问——①偶发还是稳定复现（复现尝试 ≥2 次记命中率、条件变量表、证据留痕、结论三选一：稳定复现 / 偶发可解释 / 偶发不可解释）；②修复能否归纳成规则（五条归纳门槛 + 落点表：本文档 / INFRA-BASELINE / §25·§27 / 设计文档；不固化须留痕未固化原因与复发判据）；附当轮回复必附的「故障｜偶发稳定｜证据｜修复｜规则落点」表格与禁止事项，并以 `git switch -c` 未落盘、`fetch` 报更新但跟踪引用仍旧值当日复发两次为反例；§17 新增第 6 步「双问前置」交叉引用；映射「Bug 排查 / 故障定位」「文档 / 规则更新」补充 §28；同时补 §27.5 第 6 条「写操作后必须回读 ref」：`switch -c` / `commit` / `fetch` 退出码 0 不等于 ref 落盘，须 `rev-parse` 回读并重写 loose ref + `pack-refs` 固化 |
 | 2026-12-25 | 补 §27.5 第 7 条「ref 丢失后产生的孤儿提交必须用 `commit-tree` 重建父链」：`commit` 后 loose ref 消失、紧接着第二次 `commit` 被 Git 记为 `commit (initial)` 无 parent 根提交（tree 正确但历史断裂，直推会替换整段分支历史）；判据（`cat-file -p` 无 `parent` 行、reflog 出现 `0000000... <sha> commit (initial)`、`rev-list --count <base>..HEAD` 与预期不符）＋处置（reflog 定位 SHA → `git commit-tree <tree> -p <父>` → LF 无 BOM 写回 loose ref → `git log --format='%h %p %s'` 与 `rev-list --left-right --count` 复核）＋禁止 `reset --hard` / `rebase` / 重新 checkout 修历史 |
+| 2026-12-28 | 新增 §25.5「脚本编码与中文载荷处置」并补 §25.1 第 8 条「通道脚本纯 ASCII」：固化 TM-10 复盘结论——UTF-8 无 BOM 的 bat/ps1 含中文字面量时被 PowerShell 5.1 按 GBK 解析，脚本在首行前即失败（日志未生成、`.ps1` 报 `CLIXML` 语法错），判定为稳定复现；规则含中文载荷外置 UTF-8 文件（`-Raw -Encoding UTF8` / `--body-file` / `git commit -F`）、落盘显式 `-Encoding UTF8`、`echo RC=%ERRORLEVEL%` 紧随命令、日志缺失即视为未执行、编码类失败禁止重试＋反例；映射「合并 dev / 发布 / 打 tag」「提交代码（通用）」补充 §25.5 |
