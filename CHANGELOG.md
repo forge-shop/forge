@@ -103,6 +103,12 @@
 - PayPal 退款请求体 `amount.currency_code` 由 `"USD"` 改为订单币种（`payment_channels.py`）；Stripe 退款金额换算与支持币种校验改用订单币种（`payment_stripe.py`）
 - 新增回归 `backend/tests/unit/application/test_payment_refund_currency.py`（15 例：协议必填、EUR/GBP 换算、JPY 零小数位、PayPal 请求体币种、非法币种前置拒绝），既有 Stripe 退款用例适配新签名
 
+**按钮权限码种子（TM-16）**
+- `backend/src/forge/main/rbac.py` 补齐 `content:manage`（内容管理-管理）、`orders:manage`（订单管理-管理）、`resources:manage`（资源管理-管理），并登记 `MODULE_NAMES["exchange_rate"]` 与 `exchange_rate:view` / `exchange_rate:manage`；角色权限数棘轮固定为 admin 52 / operator 24 / support 5
+- 新增 migration `0059_admin_manage_permission_codes`（`down_revision = 0058_auth_refresh_tokens`）：`upgrade()` 以 `INSERT ... ON CONFLICT DO UPDATE` 幂等写入三个权限并授予 `admin` / `operator`（不授予 `support`），`downgrade()` 反向清理
+- 修复后 `api/admin/v1/{content,orders,returns,resources}.py` 中 `require_permission` 引用的权限码全部有种子支撑，运营角色可执行内容 / 资源 / 发货 / 取消 / 收货 / 退货裁决等写操作，客服维持最小权限（仍 403）
+- 同步更新 `backend/tests/rbac/`：`SUPER_ADMIN_ONLY`、`SUPER_ADMIN_ONLY_CODES`、`UNREGISTERED_MODULES` 清空，路由权限审计棘轮锁定 `admin=52, operator=24, support=5`
+
 ## [0.1.0] - 2026-12-10
 
 ### 新增
