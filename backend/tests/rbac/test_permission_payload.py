@@ -84,10 +84,4 @@ def test_support_permission_set_is_minimal() -> None:
 def test_routable_codes_without_seed_are_tracked() -> None:
     """路由在用但种子未定义的权限码必须显式登记（当前仅超管可达）。"""
     orphans = ROUTE_CODES - set().union(*SEED.values())
-    assert orphans == {
-        "content:manage",
-        "exchange_rate:view",
-        "exchange_rate:manage",
-        "orders:manage",
-        "resources:manage",
-    }, f"孤儿权限码发生变化：{sorted(orphans)}"
+    assert orphans == set(), f"孤儿权限码发生变化：{sorted(orphans)}"

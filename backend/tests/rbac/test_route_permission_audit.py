@@ -26,15 +26,8 @@ ROUTES = scan_routes()
 ROUTE_CODES = permission_codes(ROUTES)
 
 # 明确只对 super_admin 开放（通配放行、不入角色矩阵）的权限码
-SUPER_ADMIN_ONLY_CODES: frozenset[str] = frozenset(
-    {
-        "content:manage",
-        "exchange_rate:view",
-        "exchange_rate:manage",
-        "orders:manage",
-        "resources:manage",
-    }
-)
+# TM-16 补齐后：路由在用权限码全部进入角色矩阵，此处应为空。
+SUPER_ADMIN_ONLY_CODES: frozenset[str] = frozenset()
 
 # 棘轮基线：静态矩阵中存在但当前没有任何路由引用的权限码（多为规划中能力）
 UNUSED_SEED_CODES: frozenset[str] = frozenset(
@@ -57,7 +50,8 @@ UNUSED_SEED_CODES: frozenset[str] = frozenset(
 )
 
 # 棘轮基线：路由在用但未登记中文模块名（权限树展示为裸资源名）
-UNREGISTERED_MODULES: frozenset[str] = frozenset({"exchange_rate"})
+# TM-16 补齐后：exchange_rate 已登记 MODULE_NAMES，此处应为空。
+UNREGISTERED_MODULES: frozenset[str] = frozenset()
 
 ROLE_CODES = {role: set(seed_role_permissions(role)) for role in ROLE_PERMISSIONS}
 
@@ -97,8 +91,8 @@ def test_route_permission_codes_are_reachable() -> None:
 @pytest.mark.parametrize(
     ("role", "expected"),
     [
-        ("admin", 47),
-        ("operator", 21),
+        ("admin", 52),
+        ("operator", 24),
         ("support", 5),
     ],
 )
