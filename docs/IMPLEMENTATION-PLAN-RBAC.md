@@ -96,7 +96,7 @@
 |---|------|----------|------|
 | 2.2.1 | 创建 `v-permission` 指令 | `admin/.../plugins/permission.ts` | ✅ 已完成（实际文件 `admin/src/utils/permission.ts`：`checkPermission` / `vPermission`） |
 | 2.2.2 | 注册指令到 Vue app | `admin/.../plugins/index.ts` | ✅ 已完成（`setupPermissionDirective` 内 `app.directive('permission', vPermission)`） |
-| 2.2.3 | 在现有页面按钮上使用 v-permission 替换条件判断 | 各 views/*.vue | 🔲 IN-PROGRESS（全仓 `v-permission` 绑定仅 4 处，覆盖未完成） |
+| 2.2.3 | 在现有页面按钮上使用 v-permission 替换条件判断 | 各 views/*.vue | ✅ 已完成（112 处绑定 / 20 个视图文件；`plugins/permission.ts` 导出 `matchPermission` / `usePermission` / `vPermission`，`store/modules/auth` 新增 `permissionsLoaded` 解决权限异步就绪时序，手写条件判断统一收敛到 `usePermission()`） |
 
 ### 2.3 用户管理页增强
 

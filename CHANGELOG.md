@@ -33,6 +33,12 @@
 
 ### 变更
 
+**Admin 按钮级权限码覆盖（TM-10）**
+- `admin/src/plugins/permission.ts` 重构为前端权限核心：新增 `PermissionCode` 类型、纯函数 `matchPermission()`（`'*'` 全通配 + 多码任一命中 + 空白码过滤）、组合式 `usePermission()`（返回 `{ permissions, ready, can }`），`vPermission` 指令支持字符串 / 数组绑定，`setupPermissionDirective()` 统一注册
+- 修复权限加载时序缺陷：原指令仅在 `mounted` 时读取 `userInfo.permissions`，登录后权限异步就绪时首帧会误隐藏或误显示受控按钮；改为「未加载先隐藏 + 权限就绪后重新求值」，`watch` 在 `permissionsLoaded` 变化时二次判定并在 `unmounted` 释放
+- `admin/src/store/modules/auth/index.ts` 新增 `permissionsLoaded` 状态，区分「权限未加载」与「确实无权限」，`usePermission().can()` 在未加载时放行、加载后按码判定
+- 全量绑定写操作按钮：`admin/src/views/**` 共 112 处 `v-permission`、覆盖 20 个视图文件（新增 / 编辑 / 删除 / 批量操作 / 导出 / 审核 / 发布 / 上传 / 归档 / 退款 / 发货 / 配置保存），历史手写 `userInfo.permissions.includes(...)` 判断统一替换为 `usePermission()`；`site-config/modules/PropertyPanel.vue` 保存按钮绑定 `site_config:manage`
+
 **认证 Cookie 化与 Token 刷新（TM-05 / TM-06）**
 - 新增 refresh 轮换台账 `auth_refresh_tokens`（migration `0058_auth_refresh_tokens`）：`jti` 唯一约束，`revoked_at` 标记轮换 / 登出，`replaced_by` 串联会话族，不落令牌原文
 - 新增 `backend/src/forge/application/services/auth_session_service.py`：`create_access_token`（30 分钟）、`create_refresh_token`（7 天，含 `jti`）、`issue_session`、`rotate_session`、`revoke_session`、`revoke_all_for_user`
@@ -70,6 +76,8 @@
 
 ### 测试
 
+- TM-10 权限匹配器用例（`temp/verify_permission.ts`，esbuild 打包 + node 直跑真实源码，`vue` / auth store 以测试替身注入）：空绑定不限权、超管 `'*'` 全通配、单码命中 / 未命中、多码任一命中 / 全不命中、权限未加载全拒绝、空白码过滤、大小写敏感共 10 例，10/10 PASS；`admin` 无单测框架（无 vitest 配置与既有 spec），故以纯函数直跑 + typecheck + eslint + 真实链路验证替代
+- 界面层对比验证（真实浏览器 + 真实 Admin 镜像）：`support` 账号在订单页看不到「批量归档 / 归档」，资源管理、管理员账号、客户页对应写按钮全部不渲染且页面被路由守卫重定向；`super_admin` 同页面按钮全部可见；`support` 保留「导出 CSV / 待采购清单」属设计如此（前端本地生成 CSV，数据源仅需 `orders:view`）
 - 新增 `backend/tests/unit/api/test_auth_rate_limit.py` 覆盖滑动窗口、失败锁定与 429 行为；`tests/conftest.py` 增加限流状态自动隔离
 - 新增 `backend/tests/unit/application/test_payment_webhook_idempotency.py`（10 例）：指纹稳定性、事件键兜底与截断、`ON CONFLICT … RETURNING` SQL 形态、重复投递短路、`processed`/`failed` 状态迁移、Stripe 事件 ID 提取与路由编排异常路径
 

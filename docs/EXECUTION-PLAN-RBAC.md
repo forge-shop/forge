@@ -103,7 +103,7 @@
 | Task | Status | 说明 |
 |---|---|---|
 | 3.2.1 实现 `v-permission` 指令 | ✅ DONE | `admin/src/utils/permission.ts`：`checkPermission` + `setupPermissionDirective` 注册 `v-permission` |
-| 3.2.2 在菜单/按钮上添加权限码 | 🔲 IN-PROGRESS | 指令已就绪但实际绑定仅 4 处（`Get-ChildItem -Recurse admin\src \| Select-String "v-permission"` 计数 4），覆盖不足 |
+| 3.2.2 在菜单/按钮上添加权限码 | ✅ DONE | `admin/src/views/**` 共 112 处 `v-permission`、覆盖 20 个视图文件（新增 / 编辑 / 删除 / 批量 / 导出 / 审核 / 发布 / 上传 / 归档 / 退款 / 发货 / 配置保存）；`admin/src/plugins/permission.ts` 提供 `matchPermission()` / `usePermission()` / `vPermission`（字符串或数组）；手写 `permissions.includes(...)` 全部替换为 `usePermission()`；`store/modules/auth` 新增 `permissionsLoaded`，修复权限异步就绪时按钮误隐藏 / 误显示；统计命令 `Select-String -Path admin/src/**/*.vue -Pattern "v-permission="` |
 
 ### 3.3 用户管理页面
 
