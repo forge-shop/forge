@@ -501,3 +501,23 @@ PROCURING → PROCURE_FAILED (采购失败)
 - 环境修复（非本需求引入）：容器外 venv 的 `mypy_extensions`、`pywin32` 安装残缺，导致 `mypy` 与 `forge.mcp` 导入失败、15 例 pytest 误失败；按 §28 判定为「偶发可解释」的本地环境损坏，`pip install --ignore-installed` 重装后恢复，非代码回归。
 - 文档同步：`CHANGELOG.md`、`docs/TODO-MASTER.md`（TM-14 状态与证据）、`docs/payment-stripe-integration.md` §9（退款币种来源）、`docs/API-REFERENCE.md` §8.1（`charge.refunded` 币种语义）、本文档。
 - 遗留：PayPal 退款真实外呼仍未验证（BL-01 凭证缺失）；退款调用点接线随下一次支付需求推进。
+
+## 2026-12-28 Admin 按钮级权限码全量覆盖（TM-10）
+
+- 分支：`fix/admin-button-permission-codes`，从 `dev` 基线 `9ed3da5`（PR #129 合并提交）拉出；未在 `dev` 上直接改动。
+- 问题：`v-permission` 指令虽已在 TM-08 就绪，但全仓仅 4 处绑定，实际写操作按钮基本无权限控制——低权限角色（如 `support`）登录后仍可见并点击新增 / 编辑 / 删除 / 导出 / 审核等入口，只能靠后端 403 兜底，属「后端有码、前端不限」的半成品状态。
+- 指令缺陷：原实现仅在 `mounted` 中读取 `useAuthStore().userInfo.permissions`，而登录后 `permissions` 是异步拉取的——首帧必然为空，导致受控按钮被永久隐藏（除非组件重建）；且不支持 `'*'` 超管通配与多码任一命中，模板无法表达「有 A 或 B 即可见」。
+- 重构：`admin/src/plugins/permission.ts` 拆为三层——纯函数 `matchPermission(required, permissions)`（`'*'` 全通配、数组任一命中、空白码 trim 后过滤、大小写敏感）、组合式 `usePermission()`（返回 `{ permissions, ready, can }`，供 `computed` / `v-if` 使用）、指令 `vPermission`（支持 `v-permission="'a:b'"` 与 `v-permission="['a:b','c:d']"`），并统一由 `setupPermissionDirective(app)` 注册。
+- 时序修复：指令改为「权限未就绪先隐藏 → `permissionsLoaded` 转真后重新求值」，`watch` 回调中二次判定，`unmounted` 中释放 watcher，避免多实例泄漏。
+- 鉴权口径：`store/modules/auth` 新增 `permissionsLoaded` 状态，区分「权限尚未加载」与「确实没有权限」；`usePermission().can()` 在未加载时放行（避免首屏 flash 与整页空白），加载完成后按码严格判定。
+- 绑定范围：`admin/src/views/**` 共 112 处 `v-permission`、覆盖 20 个视图文件，含 `admin-users`、`roles`、`orders` / `orders-detail`、`returns`、`products` / `products-detail`、`resources`、`content` / `content-edit`、`site-config/modules/PropertyPanel`、`ai-config`、`payment-config`、`tax-config`、`pricing`、`suppliers`、`brands`、`categories`、`product-types`、`settings`、`users`；历史手写 `userInfo.permissions.includes(...)` 判断统一收敛到 `usePermission()`。
+- 权限码对齐：逐一比对后端 `backend/src/forge/api/admin/v1` 下 `require_permission` 实际码，前端绑定码与接口一致（含 `content:manage`、`orders:manage`、`resources:manage`）。
+- 质量门禁：`pnpm typecheck` 通过；`eslint` 0 errors（10 个既有 warning：`vue/no-v-html` 等，非本次引入）；`oxlint` 0 warnings / 0 errors（279 文件）。
+- 权限匹配器用例：`admin` 无单测框架（无 vitest 配置、无既有 spec），采用 `temp/verify_permission.ts` 直接 import 真实源码，以 esbuild 打包（`vue` 与 auth store 注入测试替身）后 node 直跑：空绑定不限权、`'*'` 全通配、单码命中 / 未命中、多码任一命中 / 全不命中、权限未加载全拒绝、空白码过滤、大小写敏感共 10 例，10/10 PASS。首轮曾因 `'  '` 未被 trim 导致「非法输入」用例 FAIL，已在 `normalizeRequired()` 中补 trim 后通过。
+- 部署：Admin 无 HMR，按 §3.2 执行 `podman-compose build --no-cache admin` + `up -d --force-recreate admin`，`http://localhost:8080/admin/` 返回 200，关键容器全部 Up。
+- 真实链路验证：容器内新建临时账号 `permcheck@forge.dev` 并关联 `support` 角色，`POST /api/admin/v1/auth/login` 成功、`/auth/me` 返回 `permissions=dashboard:view,chat_requests:view,orders:view,orders:detail,orders:refund`；对其探测 `GET /orders/` 200、`GET /users/` / `GET /admin-users/` / `POST /orders/{no}/cancel` / `POST /admin-users/` 均 403，与前端隐藏的按钮集合一致。
+- 界面层验证（真实浏览器，两轮登录对比）：`support` 账号登录后，订单页「批量归档」「归档」不渲染（由 `can('orders:archive')` 驱动，因需与表格选择列联动，未用指令形式），资源管理页的「上传 / 删除 / 回收站 / 清理无效引用 / 刷新 / 搜索」、管理员账号页的「+ 新增管理员 / 编辑 / 角色 / 删除 / 搜索」、客户页「新增客户」全部不渲染；`super_admin` 同页面上述按钮全部可见。无权限页面对 `support` 表现为路由守卫整页重定向（资源管理、管理员账号 → 仪表盘，客户 → not-found），即「路由级 + 按钮级」双层保护，实测强度高于单纯按钮隐藏。
+- 澄清（非缺口）：`support` 在订单页仍可见「导出 CSV」与「待采购清单」两个按钮——二者数据源均为 `orders:view` 的订单列表，CSV 由前端本地 Blob 生成（`orders/index.vue` 中 `a.download = orders_*.csv` / `purchase_list_*.csv`），不调用独立导出接口，故不设额外权限码，属设计如此。
+- 故障记录（环境侧，非代码回归）：首次插入的临时账号密码用容器外 bcrypt 生成，容器内 passlib 抛 `UnknownHashError` 致登录 500；改用容器内同版本 passlib 重算哈希后 `verify True`，登录恢复。结论：种子 / 脚本类账号必须用容器内运行时生成哈希。
+- 遗留（新增 TM-16）：核对发现 `backend/src/forge/main/rbac.py` 的 `ROLE_PERMISSIONS` 未定义 `content:manage`、`orders:manage`、`resources:manage`，`seed_permissions()` 因而不会写入这三条权限，非 `super_admin` 角色无法被授予——即内容管理全模块、订单发货 / 取消 / 收货 / 退货裁决、资源管理对运营与客服恒 403、前端按钮恒定隐藏。前端绑定码本身正确，缺口在后端权限矩阵与种子，需补 `ROLE_PERMISSIONS` 动作项 + 幂等 migration 后重跑权限矩阵测试，不在本分支处理。
+- 文档同步：`CHANGELOG.md` [Unreleased]·变更 / 测试、`docs/TODO-MASTER.md`（TM-10 关闭、TM-14 合并信息回填、新增 TM-16）、`docs/EXECUTION-PLAN-RBAC.md` §3.2.2、`docs/IMPLEMENTATION-PLAN-RBAC.md` §2.2.3、本文档。

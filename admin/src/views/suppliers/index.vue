@@ -376,7 +376,7 @@ onMounted(() => {
           @update:value="fetch"
         />
       </NSpace>
-      <NButton type="primary" @click="openCreate">{{ $t('page.suppliers.addSupplier') }}</NButton>
+      <NButton v-permission="'suppliers:manage'" type="primary" @click="openCreate">{{ $t('page.suppliers.addSupplier') }}</NButton>
     </div>
 
     <NDataTable :columns="columns" :data="suppliers" :loading="loading" :bordered="false" size="small" />
@@ -418,7 +418,7 @@ onMounted(() => {
       <template #footer>
         <NSpace justify="end">
           <NButton @click="showModal = false">{{ $t('common.cancel') }}</NButton>
-          <NButton type="primary" :loading="modalLoading" @click="save">{{ $t('common.save') }}</NButton>
+          <NButton v-permission="'suppliers:manage'" type="primary" :loading="modalLoading" @click="save">{{ $t('common.save') }}</NButton>
         </NSpace>
       </template>
     </NModal>
@@ -437,7 +437,7 @@ onMounted(() => {
       <template #footer>
         <NSpace justify="end">
           <NButton @click="showCredModal = false">{{ $t('common.cancel') }}</NButton>
-          <NButton type="primary" :loading="credLoading" @click="saveCredentials">
+          <NButton v-permission="'supplier_sources:manage'" type="primary" :loading="credLoading" @click="saveCredentials">
             {{ $t('page.suppliers.saveCredentials') }}
           </NButton>
         </NSpace>
@@ -459,7 +459,7 @@ onMounted(() => {
           @keyup.enter="doSearch"
         />
         <NButton type="primary" :loading="searchLoading" @click="doSearch">{{ $t('page.suppliers.search') }}</NButton>
-        <NButton type="primary" :disabled="!checkedIds.length" :loading="importLoading" @click="doImport">
+        <NButton v-permission="'supplier_sources:manage'" type="primary" :disabled="!checkedIds.length" :loading="importLoading" @click="doImport">
           {{ $t('page.suppliers.importSelected') }} ({{ checkedIds.length }})
         </NButton>
       </NSpace>

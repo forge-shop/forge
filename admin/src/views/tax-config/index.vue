@@ -206,7 +206,7 @@ onMounted(load);
       </div>
       <div class="flex items-center gap-3">
         <NButton size="small" :loading="loading" @click="load">{{ t('page.taxConfig.refresh') }}</NButton>
-        <NButton size="small" type="primary" :loading="saving" @click="onSave">
+        <NButton v-permission="'tax_config:manage'" size="small" type="primary" :loading="saving" @click="onSave">
           {{ t('page.taxConfig.save') }}
         </NButton>
       </div>
@@ -259,8 +259,8 @@ onMounted(load);
           </template>
           <template #header-extra>
             <div class="flex items-center gap-2">
-              <NButton size="tiny" @click="restoreDefaults">{{ t('page.taxConfig.restoreDefaults') }}</NButton>
-              <NButton size="tiny" type="primary" @click="addRule">{{ t('page.taxConfig.addRule') }}</NButton>
+              <NButton v-permission="'tax_config:manage'" size="tiny" @click="restoreDefaults">{{ t('page.taxConfig.restoreDefaults') }}</NButton>
+              <NButton v-permission="'tax_config:manage'" size="tiny" type="primary" @click="addRule">{{ t('page.taxConfig.addRule') }}</NButton>
             </div>
           </template>
 
@@ -298,7 +298,7 @@ onMounted(load);
                     <NSwitch v-model:value="rule.applies_to_shipping" size="small" />
                   </td>
                   <td class="px-2 py-1 text-center">
-                    <NButton text size="tiny" type="error" @click="removeRule(index)">
+                    <NButton v-permission="'tax_config:manage'" text size="tiny" type="error" @click="removeRule(index)">
                       {{ t('page.taxConfig.remove') }}
                     </NButton>
                   </td>

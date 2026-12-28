@@ -24,9 +24,9 @@ import {
   NPopconfirm
 } from 'naive-ui';
 import { get, post, del } from '@/service/api/helper';
-import { useAuthStore } from '@/store/modules/auth';
 import { returnReasonLabel } from '@/constants/aftersalesReasons';
 import type { DataTableColumns } from 'naive-ui';
+import { usePermission } from '@/plugins/permission';
 
 const { t } = useI18n();
 
@@ -154,13 +154,10 @@ function goOrder(row: any) {
   if (row?.order_number) router.push(`/orders/${row.order_number}`);
 }
 
-const authStore = useAuthStore();
+const { can } = usePermission();
 
 /** 归档（后台删除）入口仅对持有 orders:archive 的角色渲染；super_admin 走权限通配 '*' */
-const canArchive = computed(() => {
-  const perms = authStore.userInfo.permissions || [];
-  return perms.includes('*') || perms.includes('orders:archive');
-});
+const canArchive = computed(() => can('orders:archive'));
 
 /** 归档/恢复选中项；行级操作复用同一套请求逻辑（单条走 DELETE，多条走批量接口） */
 const checkedKeys = ref<string[]>([]);
@@ -488,6 +485,7 @@ onMounted(() => {
       >
         <template #trigger>
           <NButton
+            v-permission="'orders:archive'"
             :type="archivedView ? 'primary' : 'error'"
             secondary
             :disabled="!checkedKeys.length"
@@ -598,7 +596,7 @@ onMounted(() => {
       <template #footer>
         <NSpace justify="end">
           <NButton @click="showReview = false">{{ t('common.cancel') }}</NButton>
-          <NButton type="primary" :loading="submitting" @click="submitReview">{{ t('common.submit') }}</NButton>
+          <NButton v-permission="'orders:manage'" type="primary" :loading="submitting" @click="submitReview">{{ t('common.submit') }}</NButton>
         </NSpace>
       </template>
     </NModal>
@@ -610,7 +608,7 @@ onMounted(() => {
       <template #footer>
         <NSpace justify="end">
           <NButton @click="showRefund = false">{{ t('common.cancel') }}</NButton>
-          <NButton type="primary" :loading="submitting" @click="submitRefund">
+          <NButton v-permission="'orders:manage'" type="primary" :loading="submitting" @click="submitRefund">
             {{ t('page.returns.refundAction') }}
           </NButton>
         </NSpace>

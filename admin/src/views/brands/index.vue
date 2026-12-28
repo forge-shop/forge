@@ -194,7 +194,7 @@ onMounted(fetch);
   <div class="flex flex-col gap-4">
     <div class="flex items-center justify-between">
       <span class="text-sm text-gray-500">自营供应链轻量品牌（名称 + Logo + 显示开关）</span>
-      <NButton type="primary" size="small" @click="openCreate">+ 新增品牌</NButton>
+      <NButton v-permission="'products:create'" type="primary" size="small" @click="openCreate">+ 新增品牌</NButton>
     </div>
 
     <NDataTable
@@ -224,7 +224,7 @@ onMounted(fetch);
         <NFormItem label="Logo">
           <div class="flex items-center gap-2 w-full">
             <NInput v-model:value="form.logo" placeholder="图片 URL" />
-            <NButton size="small" :loading="logoUploading" @click="triggerLogoSelect">上传</NButton>
+            <NButton v-permission="['products:create', 'products:edit']" size="small" :loading="logoUploading" @click="triggerLogoSelect">上传</NButton>
             <input ref="logoInput" type="file" accept="image/*" class="hidden" @change="onLogoFileChange" />
           </div>
           <div v-if="form.logo" class="mt-1">
@@ -239,7 +239,7 @@ onMounted(fetch);
         </NFormItem>
         <div class="flex justify-end gap-2">
           <NButton size="small" @click="closeForm">取消</NButton>
-          <NButton type="primary" size="small" :loading="formLoading" @click="submitForm">保存</NButton>
+          <NButton v-permission="['products:create', 'products:edit']" type="primary" size="small" :loading="formLoading" @click="submitForm">保存</NButton>
         </div>
       </div>
     </NModal>

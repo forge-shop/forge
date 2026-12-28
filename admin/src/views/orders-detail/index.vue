@@ -525,19 +525,19 @@ onMounted(loadOrder);
         </div>
 
         <NSpace class="mb-4 flex-wrap">
-          <NButton v-if="order.status === 'confirmed'" type="success" @click="openReview(true)">
+          <NButton v-if="order.status === 'confirmed'" v-permission="'orders:manage'" type="success" @click="openReview(true)">
             {{ $t('page.ordersDetail.approve') }}
           </NButton>
-          <NButton v-if="order.status === 'confirmed'" type="error" @click="openReview(false)">
+          <NButton v-if="order.status === 'confirmed'" v-permission="'orders:manage'" type="error" @click="openReview(false)">
             {{ $t('page.ordersDetail.reject') }}
           </NButton>
-          <NButton v-if="canShip()" type="primary" @click="openShip()">
+          <NButton v-if="canShip()" v-permission="'orders:manage'" type="primary" @click="openShip()">
             {{ $t('page.ordersDetail.ship') }}
           </NButton>
-          <NButton v-if="canRefund()" type="error" @click="openRefund()">
+          <NButton v-if="canRefund()" v-permission="'orders:manage'" type="error" @click="openRefund()">
             {{ $t('page.ordersDetail.refundOnly') }}
           </NButton>
-          <NButton v-if="canCancel()" @click="openCancel()">取消订单</NButton>
+          <NButton v-if="canCancel()" v-permission="'orders:manage'" @click="openCancel()">取消订单</NButton>
         </NSpace>
 
         <div v-if="shipBlocked()" class="mb-4 text-sm text-red-500">
@@ -712,6 +712,7 @@ onMounted(loadOrder);
               </div>
               <NButton
                 v-if="order.procurement_summary?.requested"
+                v-permission="'orders:manage'"
                 size="tiny"
                 secondary
                 @click="doReceiveProcurement()"
@@ -839,7 +840,7 @@ onMounted(loadOrder);
       <template #footer>
         <NSpace justify="end">
           <NButton @click="showReview = false">{{ $t('common.cancel') }}</NButton>
-          <NButton type="primary" :loading="actionLoading" @click="doReview">{{ $t('common.confirm') }}</NButton>
+          <NButton v-permission="'orders:manage'" type="primary" :loading="actionLoading" @click="doReview">{{ $t('common.confirm') }}</NButton>
         </NSpace>
       </template>
     </NModal>
@@ -870,7 +871,7 @@ onMounted(loadOrder);
       <template #footer>
         <NSpace justify="end">
           <NButton @click="showProcure = false">{{ $t('common.cancel') }}</NButton>
-          <NButton type="primary" :loading="actionLoading" @click="doProcure">{{ $t('common.confirm') }}</NButton>
+          <NButton v-permission="'orders:manage'" type="primary" :loading="actionLoading" @click="doProcure">{{ $t('common.confirm') }}</NButton>
         </NSpace>
       </template>
     </NModal>
@@ -887,6 +888,7 @@ onMounted(loadOrder);
             <span>{{ $t('page.ordersDetail.packageNo', { no: index + 1 }) }}</span>
             <NButton
               v-if="shipPackages.length > 1"
+              v-permission="'orders:manage'"
               size="tiny"
               quaternary
               type="error"
@@ -905,7 +907,7 @@ onMounted(loadOrder);
             <NInput v-model:value="pkg.supplier_id" placeholder="留空表示自发货包裹" />
           </NFormItem>
         </div>
-        <NButton size="small" dashed block @click="addShipPackage">
+        <NButton v-permission="'orders:manage'" size="small" dashed block @click="addShipPackage">
           {{ $t('page.ordersDetail.addPackage') }}
         </NButton>
         <div v-if="actionError" class="text-red-500 text-sm">{{ actionError }}</div>
@@ -913,7 +915,7 @@ onMounted(loadOrder);
       <template #footer>
         <NSpace justify="end">
           <NButton @click="showShip = false">{{ $t('common.cancel') }}</NButton>
-          <NButton type="primary" :loading="actionLoading" @click="doShip">{{ $t('common.confirm') }}</NButton>
+          <NButton v-permission="'orders:manage'" type="primary" :loading="actionLoading" @click="doShip">{{ $t('common.confirm') }}</NButton>
         </NSpace>
       </template>
     </NModal>
@@ -947,7 +949,7 @@ onMounted(loadOrder);
       <template #footer>
         <NSpace justify="end">
           <NButton @click="showRefund = false">{{ $t('common.cancel') }}</NButton>
-          <NButton type="error" :loading="actionLoading" @click="doRefund">
+          <NButton v-permission="'orders:manage'" type="error" :loading="actionLoading" @click="doRefund">
             {{ $t('page.ordersDetail.confirmRefund') }}
           </NButton>
         </NSpace>
@@ -979,7 +981,7 @@ onMounted(loadOrder);
       <template #footer>
         <NSpace justify="end">
           <NButton @click="showCancel = false">{{ $t('common.cancel') }}</NButton>
-          <NButton type="error" :loading="actionLoading" @click="doCancel">确认取消</NButton>
+          <NButton v-permission="'orders:manage'" type="error" :loading="actionLoading" @click="doCancel">确认取消</NButton>
         </NSpace>
       </template>
     </NModal>

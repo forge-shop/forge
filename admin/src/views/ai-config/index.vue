@@ -690,10 +690,10 @@ onMounted(() => {
         <span class="text-xs text-[var(--n-text-color-3)]">{{ updatedInfo }}</span>
         <span class="text-sm">{{ t('page.modelManagement.enabled') }}</span>
         <NSwitch :value="store.enabled" @update:value="toggleStoreEnabled" />
-        <NButton size="small" :loading="importing" @click="importer.show = true">
+        <NButton v-permission="'ai_config:manage'" size="small" :loading="importing" @click="importer.show = true">
           {{ t('page.modelManagement.importConfig') }}
         </NButton>
-        <NButton size="small" type="primary" @click="openCreate">
+        <NButton v-permission="'ai_config:manage'" size="small" type="primary" @click="openCreate">
           {{ t('page.modelManagement.addProvider') }}
         </NButton>
       </div>
@@ -705,7 +705,7 @@ onMounted(() => {
 
     <NEmpty v-if="!loading && !store.items.length" :description="t('page.modelManagement.empty')">
       <template #extra>
-        <NButton size="small" type="primary" @click="openCreate">
+        <NButton v-permission="'ai_config:manage'" size="small" type="primary" @click="openCreate">
           {{ t('page.modelManagement.addProvider') }}
         </NButton>
       </template>
@@ -784,17 +784,17 @@ onMounted(() => {
 
         <template #action>
           <NSpace :size="6" justify="end">
-            <NButton size="tiny" :disabled="item.id === store.active_id" @click="activate(item)">
+            <NButton v-permission="'ai_config:manage'" size="tiny" :disabled="item.id === store.active_id" @click="activate(item)">
               {{ t('page.modelManagement.use') }}
             </NButton>
             <NButton size="tiny" :loading="isTesting(item.id)" @click="testProvider(item)">
               {{ t('page.modelManagement.test') }}
             </NButton>
-            <NButton size="tiny" @click="openEdit(item)">{{ t('page.modelManagement.edit') }}</NButton>
-            <NButton size="tiny" @click="duplicate(item)">{{ t('page.modelManagement.duplicate') }}</NButton>
+            <NButton v-permission="'ai_config:manage'" size="tiny" @click="openEdit(item)">{{ t('page.modelManagement.edit') }}</NButton>
+            <NButton v-permission="'ai_config:manage'" size="tiny" @click="duplicate(item)">{{ t('page.modelManagement.duplicate') }}</NButton>
             <NPopconfirm @positive-click="remove(item)">
               <template #trigger>
-                <NButton size="tiny" quaternary type="error">{{ t('page.modelManagement.remove') }}</NButton>
+                <NButton v-permission="'ai_config:manage'" size="tiny" quaternary type="error">{{ t('page.modelManagement.remove') }}</NButton>
               </template>
               {{ t('page.modelManagement.removeConfirm', { name: item.name }) }}
             </NPopconfirm>
@@ -907,6 +907,7 @@ onMounted(() => {
             <td class="py-1">
               <NSpace v-if="row.status === 'pending'" :size="6">
                 <NButton
+                  v-permission="'ai_config:manage'"
                   size="tiny"
                   type="primary"
                   :loading="resolving === row.id"
@@ -914,7 +915,7 @@ onMounted(() => {
                 >
                   {{ t('page.modelManagement.handoffResolve') }}
                 </NButton>
-                <NButton size="tiny" quaternary :loading="resolving === row.id" @click="resolveHandoff(row, 'ignored')">
+                <NButton v-permission="'ai_config:manage'" size="tiny" quaternary :loading="resolving === row.id" @click="resolveHandoff(row, 'ignored')">
                   {{ t('page.modelManagement.handoffIgnore') }}
                 </NButton>
               </NSpace>
@@ -1000,9 +1001,9 @@ onMounted(() => {
                   :min="0"
                   :placeholder="t('page.modelManagement.contextWindow')"
                 />
-                <NButton size="small" quaternary type="error" @click="removeModel(index)">×</NButton>
+                <NButton v-permission="'ai_config:manage'" size="small" quaternary type="error" @click="removeModel(index)">×</NButton>
               </div>
-              <NButton size="small" dashed @click="addModel">{{ t('page.modelManagement.addModel') }}</NButton>
+              <NButton v-permission="'ai_config:manage'" size="small" dashed @click="addModel">{{ t('page.modelManagement.addModel') }}</NButton>
             </div>
           </NFormItem>
 
@@ -1012,7 +1013,7 @@ onMounted(() => {
                 <div class="flex items-center gap-2">
                   <NInput v-model:value="upstream.name" :placeholder="t('page.modelManagement.upstreamName')" />
                   <NSwitch v-model:value="upstream.enabled" size="small" />
-                  <NButton size="small" quaternary type="error" @click="removeUpstream(index)">×</NButton>
+                  <NButton v-permission="'ai_config:manage'" size="small" quaternary type="error" @click="removeUpstream(index)">×</NButton>
                 </div>
                 <NInput v-model:value="upstream.base_url" class="mt-2" placeholder="https://api.example.com/v1" />
                 <div class="mt-2 grid grid-cols-1 gap-x-2 md:grid-cols-2">
@@ -1029,7 +1030,7 @@ onMounted(() => {
                   "
                 />
               </div>
-              <NButton size="small" dashed @click="addUpstream">{{ t('page.modelManagement.addUpstream') }}</NButton>
+              <NButton v-permission="'ai_config:manage'" size="small" dashed @click="addUpstream">{{ t('page.modelManagement.addUpstream') }}</NButton>
             </div>
           </NFormItem>
 
@@ -1084,7 +1085,7 @@ onMounted(() => {
             <NButton size="small" :loading="drawer.testing" @click="testDraft">
               {{ t('page.modelManagement.test') }}
             </NButton>
-            <NButton size="small" type="primary" :loading="saving" @click="save">
+            <NButton v-permission="'ai_config:manage'" size="small" type="primary" :loading="saving" @click="save">
               {{ t('page.modelManagement.save') }}
             </NButton>
           </div>
@@ -1108,7 +1109,7 @@ onMounted(() => {
       <template #footer>
         <div class="flex justify-end gap-3">
           <NButton size="small" @click="importer.show = false">{{ t('page.modelManagement.cancel') }}</NButton>
-          <NButton size="small" type="primary" :loading="importing" @click="submitImport">
+          <NButton v-permission="'ai_config:manage'" size="small" type="primary" :loading="importing" @click="submitImport">
             {{ t('page.modelManagement.importConfirm') }}
           </NButton>
         </div>

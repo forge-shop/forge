@@ -21,6 +21,9 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
     buttons: []
   });
 
+  /** 权限码是否已从 /me 拉取完成（v-permission 依赖该标记，避免未就绪时误隐藏或误显示按钮） */
+  const permissionsLoaded = ref(false);
+
   /** is super role in static route */
   const isStaticSuper = computed(() => {
     const { VITE_AUTH_ROUTE_MODE, VITE_STATIC_SUPER_ROLE } = import.meta.env;
@@ -36,6 +39,7 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
     localStg.remove('token');
     token.value = '';
     Object.assign(userInfo, { userId: '', userName: '', roles: [], permissions: [], buttons: [] });
+    permissionsLoaded.value = false;
     await toLogin();
   }
 
@@ -51,6 +55,7 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
         permissions: info.permissions || [],
         buttons: []
       });
+      permissionsLoaded.value = true;
       return true;
     }
     return false;
@@ -114,6 +119,7 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
   return {
     token,
     userInfo,
+    permissionsLoaded,
     isStaticSuper,
     isLogin,
     loginLoading,

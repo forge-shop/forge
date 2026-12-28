@@ -206,7 +206,7 @@ onMounted(fetch);
   <div class="flex flex-col gap-4">
     <div class="flex items-center justify-between">
       <span class="text-sm text-gray-500">商品分类树（一级 / 二级，可用于导航、筛选与 SEO）</span>
-      <NButton type="primary" size="small" @click="openCreate()">+ 新增一级分类</NButton>
+      <NButton v-permission="'products:create'" type="primary" size="small" @click="openCreate()">+ 新增一级分类</NButton>
     </div>
 
     <NDataTable
@@ -254,7 +254,7 @@ onMounted(fetch);
         </NFormItem>
         <div class="flex justify-end gap-2">
           <NButton size="small" @click="closeForm">取消</NButton>
-          <NButton type="primary" size="small" :loading="formLoading" @click="submitForm">保存</NButton>
+          <NButton v-permission="['products:create', 'products:edit']" type="primary" size="small" :loading="formLoading" @click="submitForm">保存</NButton>
         </div>
       </div>
     </NModal>

@@ -234,7 +234,7 @@ onMounted(() => {
         @keyup.enter="fetch"
       />
       <NButton size="small" @click="fetch">搜索</NButton>
-      <NButton type="primary" size="small" @click="openCreateModal">+ 新增管理员</NButton>
+      <NButton v-permission="'admin_users:manage'" type="primary" size="small" @click="openCreateModal">+ 新增管理员</NButton>
     </div>
 
     <!-- Table -->
@@ -293,7 +293,7 @@ onMounted(() => {
       <template #footer>
         <NSpace justify="end">
           <NButton @click="closeForm">取消</NButton>
-          <NButton type="primary" :loading="formLoading" @click="submitForm">
+          <NButton v-permission="'admin_users:manage'" type="primary" :loading="formLoading" @click="submitForm">
             {{ formUser?.id ? '保存' : '创建' }}
           </NButton>
         </NSpace>
@@ -323,7 +323,7 @@ onMounted(() => {
       <template #footer>
         <NSpace justify="end">
           <NButton @click="roleUser = null">取消</NButton>
-          <NButton type="primary" :loading="roleLoading" @click="assignRoles">保存</NButton>
+          <NButton v-permission="'admin_users:manage'" type="primary" :loading="roleLoading" @click="assignRoles">保存</NButton>
         </NSpace>
       </template>
     </NModal>

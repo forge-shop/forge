@@ -209,7 +209,7 @@ onMounted(fetch);
   <div class="flex flex-col gap-4">
     <div class="flex items-center justify-between">
       <span class="text-sm text-gray-500">商品类型 = 规格模板头，规格键在新建商品时带出（可增删）</span>
-      <NButton type="primary" size="small" @click="openCreate">+ 新增商品类型</NButton>
+      <NButton v-permission="'products:create'" type="primary" size="small" @click="openCreate">+ 新增商品类型</NButton>
     </div>
 
     <NDataTable
@@ -252,7 +252,7 @@ onMounted(fetch);
         </NFormItem>
         <div class="flex justify-end gap-2">
           <NButton size="small" @click="closeForm">取消</NButton>
-          <NButton type="primary" size="small" :loading="formLoading" @click="submitForm">保存</NButton>
+          <NButton v-permission="['products:create', 'products:edit']" type="primary" size="small" :loading="formLoading" @click="submitForm">保存</NButton>
         </div>
       </div>
     </NModal>
@@ -283,7 +283,7 @@ onMounted(fetch);
         <NButton size="small" dashed @click="addSpecRow">+ 添加规格键</NButton>
         <div class="flex justify-end gap-2 mt-2">
           <NButton size="small" @click="closeSpecEditor">取消</NButton>
-          <NButton type="primary" size="small" :loading="specLoading" @click="saveSpecs">保存模板</NButton>
+          <NButton v-permission="'products:edit'" type="primary" size="small" :loading="specLoading" @click="saveSpecs">保存模板</NButton>
         </div>
       </div>
     </NModal>

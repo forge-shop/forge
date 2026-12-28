@@ -1340,6 +1340,7 @@ onBeforeUnmount(() => {
             >
               <div class="flex items-center">
                 <NButton
+                  v-permission="'resources:upload'"
                   type="primary"
                   size="small"
                   :loading="uploading"
@@ -1349,13 +1350,13 @@ onBeforeUnmount(() => {
                   <template #icon><SvgIcon icon="mdi:upload" class="text-16px" /></template>
                   上传
                 </NButton>
-                <NButton type="primary" size="small" :loading="uploading" class="!rounded-l-none">
+                <NButton v-permission="'resources:upload'" type="primary" size="small" :loading="uploading" class="!rounded-l-none">
                   <template #icon><SvgIcon icon="mdi:chevron-down" class="text-16px" /></template>
                 </NButton>
               </div>
             </NDropdown>
           </div>
-          <NButton size="small" type="error" secondary :disabled="!selectedIds.size" @click="handleDeleteBySelection">
+          <NButton v-permission="'resources:manage'" size="small" type="error" secondary :disabled="!selectedIds.size" @click="handleDeleteBySelection">
             <template #icon>
               <SvgIcon
                 :icon="selectedIds.size > 1 ? 'mdi:delete-sweep-outline' : 'mdi:delete-outline'"
@@ -1366,7 +1367,7 @@ onBeforeUnmount(() => {
           </NButton>
           <NTooltip trigger="hover">
             <template #trigger>
-              <NButton size="small" secondary @click="handleCleanupInvalidRefs">
+              <NButton v-permission="'resources:manage'" size="small" secondary @click="handleCleanupInvalidRefs">
                 <template #icon><SvgIcon icon="mdi:link-variant-off" class="text-16px" /></template>
                 清理无效引用
               </NButton>
@@ -1375,6 +1376,7 @@ onBeforeUnmount(() => {
           </NTooltip>
           <NButton
             v-if="selectedIds.size > 1"
+            v-permission="'resources:manage'"
             size="small"
             secondary
             :disabled="!selectedIds.size"
@@ -1385,6 +1387,7 @@ onBeforeUnmount(() => {
           </NButton>
           <NButton
             v-if="selectedIds.size > 1"
+            v-permission="'resources:manage'"
             size="small"
             secondary
             :disabled="!selectedIds.size"
@@ -1561,15 +1564,15 @@ onBeforeUnmount(() => {
         <SvgIcon icon="mdi:checkbox-multiple-marked-outline" class="text-40px text-green-500" />
         <span class="text-sm text-gray-600 dark:text-gray-300">已选中 {{ selectedIds.size }} 项</span>
         <div class="flex w-full flex-col gap-2">
-          <NButton size="small" type="primary" secondary block @click="showMoveDialog">
+          <NButton v-permission="'resources:manage'" size="small" type="primary" secondary block @click="showMoveDialog">
             <template #icon><SvgIcon icon="mdi:folder-move-outline" class="text-14px" /></template>
             移动到目录
           </NButton>
-          <NButton size="small" secondary block @click="showTagDialog">
+          <NButton v-permission="'resources:manage'" size="small" secondary block @click="showTagDialog">
             <template #icon><SvgIcon icon="mdi:tag-plus-outline" class="text-14px" /></template>
             批量打标
           </NButton>
-          <NButton size="small" type="error" secondary block @click="handleDeleteBySelection">
+          <NButton v-permission="'resources:manage'" size="small" type="error" secondary block @click="handleDeleteBySelection">
             <template #icon><SvgIcon icon="mdi:delete-sweep-outline" class="text-14px" /></template>
             批量删除
           </NButton>
@@ -1601,7 +1604,7 @@ onBeforeUnmount(() => {
           <div class="mb-1 text-xs text-gray-500">名称</div>
           <div class="flex items-center gap-1">
             <NInput v-model:value="renameValue" size="small" />
-            <NButton size="small" @click="doRename">保存</NButton>
+            <NButton v-permission="'resources:manage'" size="small" @click="doRename">保存</NButton>
           </div>
         </div>
 
@@ -1610,7 +1613,7 @@ onBeforeUnmount(() => {
           <div class="mb-1 text-xs text-gray-500">URL（外链，可更新）</div>
           <div class="flex items-center gap-1">
             <NInput v-model:value="urlValue" size="small" placeholder="https://..." />
-            <NButton size="small" :loading="urlSaving" @click="doUpdateUrl">更新</NButton>
+            <NButton v-permission="'resources:manage'" size="small" :loading="urlSaving" @click="doUpdateUrl">更新</NButton>
           </div>
           <div class="mt-1 text-[10px] text-gray-400">更新后引用该资源的商品图片地址将同步刷新</div>
         </div>
@@ -1712,7 +1715,7 @@ onBeforeUnmount(() => {
               <template #icon><SvgIcon icon="mdi:download" class="text-14px" /></template>
               下载
             </NButton>
-            <NButton size="small" type="error" secondary @click="doDelete(currentDetail)">
+            <NButton v-permission="'resources:manage'" size="small" type="error" secondary @click="doDelete(currentDetail)">
               <template #icon><SvgIcon icon="mdi:delete-outline" class="text-14px" /></template>
               删除
             </NButton>
@@ -1905,7 +1908,7 @@ onBeforeUnmount(() => {
       <template #footer>
         <div class="flex justify-end gap-2">
           <NButton size="small" @click="moveDialogVisible = false">取消</NButton>
-          <NButton size="small" type="primary" @click="confirmMove">移动</NButton>
+          <NButton v-permission="'resources:manage'" size="small" type="primary" @click="confirmMove">移动</NButton>
         </div>
       </template>
     </NModal>
@@ -1915,7 +1918,7 @@ onBeforeUnmount(() => {
       <template #footer>
         <div class="flex justify-end gap-2">
           <NButton size="small" @click="tagDialogVisible = false">取消</NButton>
-          <NButton size="small" type="primary" @click="confirmTags">打标</NButton>
+          <NButton v-permission="'resources:manage'" size="small" type="primary" @click="confirmTags">打标</NButton>
         </div>
       </template>
     </NModal>
@@ -1935,16 +1938,16 @@ onBeforeUnmount(() => {
             <template #prefix><SvgIcon icon="mdi:magnify" class="text-14px" /></template>
           </NInput>
           <NButton size="small" @click="onTrashSearch">搜索</NButton>
-          <NButton size="small" type="primary" :disabled="!trashSelected.size" @click="restoreTrashSelection">
+          <NButton v-permission="'resources:manage'" size="small" type="primary" :disabled="!trashSelected.size" @click="restoreTrashSelection">
             <template #icon><SvgIcon icon="mdi:restore" class="text-14px" /></template>
             恢复选中（{{ trashSelected.size }}）
           </NButton>
-          <NButton size="small" type="error" secondary :disabled="!trashSelected.size" @click="purgeTrashSelection">
+          <NButton v-permission="'resources:manage'" size="small" type="error" secondary :disabled="!trashSelected.size" @click="purgeTrashSelection">
             <template #icon><SvgIcon icon="mdi:delete-forever-outline" class="text-14px" /></template>
             彻底删除
           </NButton>
         </div>
-        <NButton size="small" type="error" tertiary :disabled="!trashTotal" @click="emptyTrashAll">
+        <NButton v-permission="'resources:manage'" size="small" type="error" tertiary :disabled="!trashTotal" @click="emptyTrashAll">
           <template #icon><SvgIcon icon="mdi:delete-sweep-outline" class="text-14px" /></template>
           清空回收站
         </NButton>

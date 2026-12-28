@@ -781,9 +781,9 @@ onMounted(() => {
           <span class="text-base font-medium">{{ $t('page.products.productList') }}</span>
           <NSpace>
             <NButton size="small" @click="onExport">{{ $t('page.products.export') }}</NButton>
-            <NButton size="small" @click="triggerImport">{{ $t('page.products.import') }}</NButton>
+            <NButton v-permission="'products:create'" size="small" @click="triggerImport">{{ $t('page.products.import') }}</NButton>
             <input ref="fileInput" type="file" accept=".csv" class="hidden" @change="onImportFile" />
-            <NButton size="small" type="primary" @click="$router.push('/products/new')">{{ $t('common.add') }}</NButton>
+            <NButton v-permission="'products:create'" size="small" type="primary" @click="$router.push('/products/new')">{{ $t('common.add') }}</NButton>
           </NSpace>
         </div>
       </template>
@@ -791,6 +791,7 @@ onMounted(() => {
       <NSpace class="mb-3" align="center">
         <span class="text-sm">{{ $t('page.products.batchActions') }}:</span>
         <NButton
+          v-permission="'products:status'"
           size="small"
           type="success"
           secondary
@@ -800,6 +801,7 @@ onMounted(() => {
           {{ $t('page.products.batchEnable') }}
         </NButton>
         <NButton
+          v-permission="'products:status'"
           size="small"
           type="warning"
           secondary
@@ -808,7 +810,7 @@ onMounted(() => {
         >
           {{ $t('page.products.batchDisable') }}
         </NButton>
-        <NButton size="small" type="error" secondary :disabled="!checkedRowKeys.length" @click="batchDelete">
+        <NButton v-permission="'products:delete'" size="small" type="error" secondary :disabled="!checkedRowKeys.length" @click="batchDelete">
           {{ $t('page.products.batchDelete') }}
         </NButton>
       </NSpace>
@@ -901,7 +903,7 @@ onMounted(() => {
         <div class="text-xs text-gray-400">审核人：当前登录管理员，审核后状态与留痕不可覆盖修改。</div>
         <NSpace justify="end">
           <NButton size="small" @click="showAuditModal = false">取消</NButton>
-          <NButton size="small" :type="auditForm.action === 'approve' ? 'success' : 'error'" @click="submitAudit">
+          <NButton v-permission="'products:status'" size="small" :type="auditForm.action === 'approve' ? 'success' : 'error'" @click="submitAudit">
             提交审核
           </NButton>
         </NSpace>
@@ -968,27 +970,27 @@ onMounted(() => {
               <div class="mb-1">
                 <div class="flex items-center justify-between mb-1">
                   <span class="text-sm font-medium">规格（用于自动生成 SKU 短码）</span>
-                  <NButton size="tiny" quaternary type="primary" @click="addSpecRow">+ 添加规格</NButton>
+                  <NButton v-permission="'products:edit'" size="tiny" quaternary type="primary" @click="addSpecRow">+ 添加规格</NButton>
                 </div>
                 <div v-if="variantForm.specRows.length" class="flex flex-col gap-1">
                   <div v-for="(row, idx) in variantForm.specRows" :key="idx" class="flex items-center gap-2">
                     <NInput v-model:value="row.key" placeholder="规格名，如 color" style="width: 40%" />
                     <NInput v-model:value="row.value" placeholder="规格值，如 black" style="width: 45%" />
-                    <NButton size="tiny" quaternary type="error" @click="removeSpecRow(idx)">删除</NButton>
+                    <NButton v-permission="'products:edit'" size="tiny" quaternary type="error" @click="removeSpecRow(idx)">删除</NButton>
                   </div>
                 </div>
                 <div v-else class="text-xs text-gray-400">未填写规格时 SKU 仅基于货号生成</div>
               </div>
               <NSpace justify="end" class="mt-2">
                 <NButton size="small" @click="cancelEditVariant">取消</NButton>
-                <NButton size="small" type="primary" :loading="variantSaving" @click="saveVariant">保存</NButton>
+                <NButton v-permission="'products:edit'" size="small" type="primary" :loading="variantSaving" @click="saveVariant">保存</NButton>
               </NSpace>
             </NForm>
           </NCard>
 
           <div class="flex justify-between items-center mt-4">
             <span class="text-sm text-gray-500">共 {{ variants.length }} 个 SKU</span>
-            <NButton size="small" type="primary" secondary @click="startAddVariant">新增 SKU</NButton>
+            <NButton v-permission="'products:edit'" size="small" type="primary" secondary @click="startAddVariant">新增 SKU</NButton>
           </div>
         </div>
       </NDrawerContent>

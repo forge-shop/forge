@@ -190,7 +190,7 @@ onMounted(async () => {
         @update:value="page = 1; fetchData()"
       />
       <NButton type="primary" @click="page = 1; fetchData()">{{ t('common.search') }}</NButton>
-      <NButton type="info" @click="openEdit()">{{ t('common.add') }}</NButton>
+      <NButton v-permission="'content:manage'" type="info" @click="openEdit()">{{ t('common.add') }}</NButton>
     </div>
     <NDataTable
       :columns="columns"

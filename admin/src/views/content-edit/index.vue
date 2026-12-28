@@ -267,11 +267,11 @@ onBeforeUnmount(() => {
       </NFormItem>
       <NFormItem>
         <NSpace>
-          <NButton type="primary" :loading="saving" @click="save">{{ t('common.save') }}</NButton>
+          <NButton v-permission="'content:manage'" type="primary" :loading="saving" @click="save">{{ t('common.save') }}</NButton>
           <NButton @click="router.back()">{{ t('common.cancel') }}</NButton>
           <NPopconfirm v-if="id" @positive-click="remove">
             <template #trigger>
-              <NButton type="error">{{ t('common.delete') }}</NButton>
+              <NButton v-permission="'content:manage'" type="error">{{ t('common.delete') }}</NButton>
             </template>
             {{ t('common.confirmDelete') }}
           </NPopconfirm>

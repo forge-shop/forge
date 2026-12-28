@@ -264,6 +264,7 @@ onMounted(load);
                   </NTooltip>
                   <NButton
                     v-if="field.saved && field.type === 'secret'"
+                    v-permission="'payment_config:manage'"
                     text
                     size="tiny"
                     type="error"
@@ -284,6 +285,7 @@ onMounted(load);
 
           <div class="flex flex-wrap items-center gap-3">
             <NButton
+              v-permission="'payment_config:manage'"
               size="small"
               type="primary"
               :loading="savingChannel === item.channel"
@@ -292,6 +294,7 @@ onMounted(load);
               {{ t('page.paymentConfig.save') }}
             </NButton>
             <NButton
+              v-permission="'payment_config:manage'"
               size="small"
               :loading="testingChannel === item.channel"
               :disabled="!item.configured"

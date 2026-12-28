@@ -1214,6 +1214,7 @@ async function reloadVariants() {
           </div>
           <NButton
             v-if="isEdit && auditInfo.audit_status === 'pending' && !readonly"
+            v-permission="'products:status'"
             size="small"
             type="primary"
             secondary
@@ -1293,6 +1294,7 @@ async function reloadVariants() {
                     >主图</span>
                     <NButton
                       v-else-if="!readonly"
+                      v-permission="'products:edit'"
                       size="tiny"
                       circle
                       quaternary
@@ -1308,6 +1310,7 @@ async function reloadVariants() {
                   <div class="flex shrink-0 items-center">
                     <NButton
                       v-if="!readonly"
+                      v-permission="'products:edit'"
                       size="tiny"
                       circle
                       quaternary
@@ -1350,7 +1353,7 @@ async function reloadVariants() {
         </div>
 
         <NSpace size="small" align="center">
-          <NButton v-if="!readonly" :loading="uploading" @click="openResourcePicker">
+          <NButton v-if="!readonly" v-permission="'products:edit'" :loading="uploading" @click="openResourcePicker">
             {{ $t('common.uploadImages') }}
           </NButton>
           <span v-if="isEdit && !readonly" class="text-xs opacity-60">
@@ -1390,7 +1393,7 @@ async function reloadVariants() {
       <!-- Variants（编辑模式走独立接口，新建模式随商品创建一并上传） -->
       <NCard title="变体管理 Variants" size="small" class="md:col-span-2">
         <div class="mb-3">
-          <NButton v-if="!readonly" size="small" type="primary" @click="openVariantModal()">新增变体</NButton>
+          <NButton v-if="!readonly" v-permission="'products:edit'" size="small" type="primary" @click="openVariantModal()">新增变体</NButton>
         </div>
         <NTable v-if="variants.length" size="small" :bordered="true" :single-line="false">
           <thead>
@@ -1426,8 +1429,8 @@ async function reloadVariants() {
               <td>
                 <NSpace size="small">
                   <template v-if="!readonly">
-                    <NButton size="tiny" @click="openVariantModal(v)">编辑</NButton>
-                    <NButton size="tiny" type="error" @click="deleteVariant(v.id)">删除</NButton>
+                    <NButton v-permission="'products:edit'" size="tiny" @click="openVariantModal(v)">编辑</NButton>
+                    <NButton v-permission="'products:edit'" size="tiny" type="error" @click="deleteVariant(v.id)">删除</NButton>
                   </template>
                 </NSpace>
               </td>
@@ -1523,7 +1526,7 @@ async function reloadVariants() {
         <template #footer>
           <NSpace justify="end">
             <NButton @click="variantModal.show = false">取消</NButton>
-            <NButton type="primary" :loading="variantSaving" @click="saveVariant">保存</NButton>
+            <NButton v-permission="'products:edit'" type="primary" :loading="variantSaving" @click="saveVariant">保存</NButton>
           </NSpace>
         </template>
       </NModal>
@@ -1568,7 +1571,7 @@ async function reloadVariants() {
           </div>
           <div class="flex gap-2 items-center">
             <template v-if="isEdit && !readonly">
-              <NButton size="small" type="primary" :loading="seoSaving" @click="saveSeo">保存 SEO</NButton>
+              <NButton v-permission="'products:edit'" size="small" type="primary" :loading="seoSaving" @click="saveSeo">保存 SEO</NButton>
               <NButton v-if="currentLang === baseLocale" size="small" :loading="seoLoading" @click="loadSeoScore">
                 重新评分
               </NButton>
@@ -1628,7 +1631,7 @@ async function reloadVariants() {
             style="width: 140px"
             clearable
           />
-          <NButton v-if="statusChange" type="warning" @click="changeStatus">
+          <NButton v-if="statusChange" v-permission="'products:status'" type="warning" @click="changeStatus">
             {{ $t('page.productsDetail.updateStatus') }}
           </NButton>
         </NSpace>
@@ -1636,7 +1639,7 @@ async function reloadVariants() {
     </div>
 
     <div class="flex justify-end">
-      <NButton v-if="!readonly" type="primary" :loading="saving" @click="save">{{ $t('common.save') }}</NButton>
+      <NButton v-if="!readonly" v-permission="'products:edit'" type="primary" :loading="saving" @click="save">{{ $t('common.save') }}</NButton>
     </div>
 
     <NModal v-model:show="showAuditModal" preset="card" title="商品审核" style="width: 480px">
@@ -1660,7 +1663,7 @@ async function reloadVariants() {
         <div class="text-xs text-gray-400">审核人：当前登录管理员，审核后状态与留痕不可覆盖修改。</div>
         <NSpace justify="end">
           <NButton size="small" @click="showAuditModal = false">取消</NButton>
-          <NButton size="small" :type="auditForm.action === 'approve' ? 'success' : 'error'" @click="submitAudit">
+          <NButton v-permission="'products:status'" size="small" :type="auditForm.action === 'approve' ? 'success' : 'error'" @click="submitAudit">
             提交审核
           </NButton>
         </NSpace>
