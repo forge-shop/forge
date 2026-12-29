@@ -28,7 +28,7 @@ overrides:
   brace-expansion@^2: 2.1.7
   brace-expansion@^5: 5.0.12
   devalue@^5: 5.9.4
-  node-forge: 1.4.1
+  node-forge: 1.6.0
   seroval: 1.6.8
 # 以下高危 advisory 的上游修复版本尚未发布到 npm，定点豁免；上游发布后应移除
 #   braces (GHSA-vfj7-8cjw-p6xm)     待发布 >=3.0.4
@@ -49,3 +49,5 @@ auditConfig:
     - GHSA-858h-whjf-mvg5
     - GHSA-42h4-gpjh-8xhf
     - GHSA-67qx-9g9r-35qr
+minimumReleaseAgeExclude:
+  - node-forge@1.6.0
