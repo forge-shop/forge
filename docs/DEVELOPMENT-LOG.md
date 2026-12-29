@@ -538,3 +538,11 @@ PROCURING → PROCURE_FAILED (采购失败)
 - 合并：PR #133 CI 全绿（changes / security-scan / test-backend pass，build-images / deploy-eu / deploy-na / test-admin / test-frontend skip），用户授权「你来验证，通过后合并」→ `gh pr merge 133 --merge` rc=0，`state=MERGED`。
 - 合并后网络阻塞：`git fetch origin dev` 清空代理直连连续 5 次 `Failed to connect to github.com:443` / `Recv failure`，改用 `127.0.0.1:10809` 代理 1 次仍失败，本地 `origin/dev` 停留 `e408d08`；文档同步改从本地 `05d9532`（PR #133 内容，已含全部代码改动）拉 `docs/tm16-doc-sync` 分支，PR base 仍为 `dev`，GitHub diff 仅含文档改动，避免阻塞窗口。
 - 文档同步：`docs/TODO-MASTER.md`（TM-16 关闭并回填 PR / merge 信息）、`docs/REQUIREMENT-ADMIN.md` §7.1 / §7.2（补「订单操作」「内容管理」「资源管理」「汇率配置」四行与角色说明）、`CHANGELOG.md` [Unreleased]·修复、本文档。
+
+## 2026-12-29 前端依赖安全升级：node-forge override 提升至 1.6.0（修复 CI test-frontend 审计失败）
+
+- 背景：PR #137 的 `test-frontend` 失败于 `pnpm audit --prod --audit-level=high`，命中 `node-forge` 高危 advisory GHSA-q5xr-2c22-5qfr（影响 `<=1.4.5`，修复 `>=1.4.6`）；仅升到 1.4.6 后又暴露 GHSA-9qhm-wq3j-j774（影响 `>=1.4.3 <1.5.0`，修复 `>=1.5.0`），故一次到位提升至 npm 最新 `1.6.0`。dev 依赖树未变而 advisory 库新增披露，当日任何 PR 的 `test-frontend` 都会失败，故独立 hotfix 处理。
+- 变更：`portal-web/pnpm-workspace.yaml` 的 `overrides` 中 `node-forge` 由 `1.4.1` 提升至 `1.6.0`，据此刷新 `portal-web/pnpm-lock.yaml`（4 处 `node-forge` 条目同步为 `1.6.0`）；`pnpm install` 按 supply-chain 策略自动在 `pnpm-workspace.yaml` 追加 `minimumReleaseAgeExclude: [node-forge@1.6.0]`（新版发布时间未超最小年龄阈值，保留该项否则安装被拒）。
+- 说明：pnpm v11 只读取 `pnpm-workspace.yaml` 的 `overrides`，写入 `package.json` 的 `pnpm.overrides` 会被忽略（实测提示 `The "pnpm" field in package.json is no longer read by pnpm`），本次未改 `package.json`。
+- 验证：`pnpm audit --prod --audit-level=high --registry=https://registry.npmjs.org` 退出码 0，剩余 4 high / 2 critical 均属 `auditConfig.ignoreGhsas` 已登记的上游未修复项（simple-git 系列、`domutils` 两条、`braces`）；`node-forge` 已无未豁免命中。本地 `pnpm lint` / `pnpm typecheck` 受阻于环境：`pnpm install` 在本机 hoisted linker 下报 `ERR_PNPM_SYMLINK_FAILED [symlinkAllModules] Maximum call stack size exceeded`（非本次改动引入，dev 基线同样复现），改由 PR CI 的 `test-frontend`（`install --frozen-lockfile` → `lint` → `test` → `typecheck` → `audit`）作为完整验证。
+- 分支：`fix-frontend-audit-node-forge`，从 `dev` 基线 `9258bcb` 拉出，未在 `dev` 上直接改动。

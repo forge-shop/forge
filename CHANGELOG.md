@@ -93,6 +93,7 @@
 
 **CI**
 - 依赖审计登记 orjson 4 个存量漏洞忽略（PYSEC-2026-4403/4404/4405/4406）：影响至 3.13.0 且上游无修复版本，经 langgraph-sdk / langsmith 传递引入，与本次认证改动无关但阻塞 `test-backend`
+- `test-frontend` 依赖审计 `node-forge` 提升至 `1.6.0`（GHSA-q5xr-2c22-5qfr 影响 `<=1.4.5`、GHSA-9qhm-wq3j-j774 影响 `>=1.4.3 <1.5.0`）：`portal-web/pnpm-workspace.yaml` 的 `overrides` 由 `1.4.1` 改为 `1.6.0` 并刷新 `portal-web/pnpm-lock.yaml`，`pnpm` 按 supply-chain 策略追加 `minimumReleaseAgeExclude: [node-forge@1.6.0]`；`pnpm audit --prod --audit-level=high` 退出码 0，剩余 4 high / 2 critical 均为 `auditConfig.ignoreGhsas` 已登记的上游未修复项
 
 **支付**
 - `currency_service.delete_rate` 误用不存在的 `ErrorCode.CONFLICT_ERROR`，改为 `ErrorCode.CONFLICT`
