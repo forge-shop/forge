@@ -359,4 +359,3 @@ class ShippingAdapter(Protocol):
 - Vendure：https://docs.vendure.io/current/core/reference/typescript-api/payment/refund-process 、https://deepwiki.com/vendurehq/vendure/4.1.2-payment-processing
 - Sylius：https://github.com/mad-coders/sylius-rma-plugin 、https://github.com/Sylius/RefundPlugin 、https://sylius.com/blog/sylius-plus-module-overview-returns-management-rma
 - django-oscar：https://django-oscar.readthedocs.io/en/3.0.0/howto/how_to_set_up_order_processing.html 、https://deepwiki.com/django-oscar/django-oscar/6.3-shipping-and-payment-events
-*（内容由AI生成，仅供参考）*

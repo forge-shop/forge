@@ -1,14 +1,3 @@
----
-AIGC:
-    Label: "1"
-    ContentProducer: 001191440300708461136T1XGW3
-    ProduceID: 14f48488fead00d28e11c31f9845685c_9ab241e4fbc211f19c36525400075d61
-    ReservedCode1: rfCOil4xndvZpjoUpLGGH6b4RcMPBerc2XOdjVEiOKud3NPoIe/xPVrZvxKphmgTlzVHQIcpbKq8ZFYYDjQMpcDCOXjFI/d2dxJoq+HGIo1kSU1kILoGHjI+tT7sLOy+Vvx+sxZyMJyJwhRUBte+9rJ8W6L9V9tP95fJgJyRCf/z6dWd0t0+lWjW5f0=
-    ContentPropagator: 001191440300708461136T1XGW3
-    PropagateID: 14f48488fead00d28e11c31f9845685c_9ab241e4fbc211f19c36525400075d61
-    ReservedCode2: rfCOil4xndvZpjoUpLGGH6b4RcMPBerc2XOdjVEiOKud3NPoIe/xPVrZvxKphmgTlzVHQIcpbKq8ZFYYDjQMpcDCOXjFI/d2dxJoq+HGIo1kSU1kILoGHjI+tT7sLOy+Vvx+sxZyMJyJwhRUBte+9rJ8W6L9V9tP95fJgJyRCf/z6dWd0t0+lWjW5f0=
----
-
 # Forge 待办总表（唯一真相）
 
 > 最后核对日期：2026-12-26
@@ -79,4 +68,3 @@ AIGC:
 | RBAC Phase 1–3（后端权限码 + 前端指令与页面） | 已完成 | `main/rbac.py`；`api/admin/v1` 下 `require_permission` × 191；`admin/src/utils/permission.ts`；`admin/src/views/admin-users`、`views/roles` |
 | 管理端登录冻结问题 | 已修复并归档 | `docs/TRACK-admin-login-freeze.md`（修复提交 `d15c7de`，已在 `dev`） |
 | DIY 页面装修第一阶段/第二阶段 | 已完成（随后功能重构下线） | `migrations/versions/0010_drop_diy_tables.py`、提交 `527f210`；第三阶段三项随下线取消，不入待办 |
-*（内容由AI生成，仅供参考）*

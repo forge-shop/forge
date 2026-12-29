@@ -143,6 +143,26 @@ if (files.length === 0) {
   process.exit(0)
 }
 
+// AIGC 水印门禁（DEV-RULES §6.1）：文档与图片是水印高发区，
+// 必须在"仅文档变更直接放行"之前执行，否则纯文档提交会绕过检查。
+const runAigcGuard = (cwd) => {
+  const py = process.platform === 'win32' ? 'python' : 'python3'
+  try {
+    execSync(`${py} scripts/check-aigc.py --staged`, { cwd, stdio: 'inherit' })
+  } catch (err) {
+    // status 为 undefined 说明命令本身没起来（python 缺失），而非检出违规
+    if (err.status === undefined) {
+      console.warn('[pre-commit] WARN: python unavailable, AIGC guard skipped locally (CI 仍会拦截).')
+      return
+    }
+    console.error('[pre-commit] FAILED: 检出 AIGC / AI 生成类水印（DEV-RULES §6.1）。')
+    console.error('[pre-commit] 处置：删除 YAML 头部 AIGC 块与文末注脚后重新 git add。')
+    process.exit(1)
+  }
+}
+
+runAigcGuard(repoRoot)
+
 const touched = {
   admin: files.some((f) => f.startsWith('admin/')),
   portalWeb: files.some((f) => f.startsWith('portal-web/')),
