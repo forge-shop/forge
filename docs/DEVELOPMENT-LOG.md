@@ -546,3 +546,17 @@ PROCURING → PROCURE_FAILED (采购失败)
 - 说明：pnpm v11 只读取 `pnpm-workspace.yaml` 的 `overrides`，写入 `package.json` 的 `pnpm.overrides` 会被忽略（实测提示 `The "pnpm" field in package.json is no longer read by pnpm`），本次未改 `package.json`。
 - 验证：`pnpm audit --prod --audit-level=high --registry=https://registry.npmjs.org` 退出码 0，剩余 4 high / 2 critical 均属 `auditConfig.ignoreGhsas` 已登记的上游未修复项（simple-git 系列、`domutils` 两条、`braces`）；`node-forge` 已无未豁免命中。本地 `pnpm lint` / `pnpm typecheck` 受阻于环境：`pnpm install` 在本机 hoisted linker 下报 `ERR_PNPM_SYMLINK_FAILED [symlinkAllModules] Maximum call stack size exceeded`（非本次改动引入，dev 基线同样复现），改由 PR CI 的 `test-frontend`（`install --frozen-lockfile` → `lint` → `test` → `typecheck` → `audit`）作为完整验证。
 - 分支：`fix-frontend-audit-node-forge`，从 `dev` 基线 `9258bcb` 拉出，未在 `dev` 上直接改动。
+
+## 2026-12-29 宠物推荐接口真实实现（TM-09）
+
+- 分支：`fix-tm09-pet-recommendations`，从 `dev` 基线 `ff2aac5`（PR #137 合并提交，已含 PR #138 依赖修复与 AIGC 门禁）拉出，未在 `dev` 上直接改动。
+- 问题：`backend/src/forge/api/v1/pets.py` 的 `GET /pets/{pet_id}/recommendations` 长期是占位 `return {"items": []}`，C 端宠物详情页永远拿不到推荐，契约里声明的 `algorithm` 参数也从未实现。
+- 实现：`application/services/ai_chat_service.py` 新增 `recommend_for_pet(db, pet, limit=8)`，复用 `_catalog_snapshot` + `pick_recommendations` 同一套打分逻辑，与 AI 对话推荐保持同一口径，不再另起一套推荐算法。
+- 过滤口径：只取 `status="active"` 上架商品（`_catalog_snapshot` 新增 `status` 透传给 `SQLAlchemyProductRepository.list_products`）；查询词由宠物画像合成（`breed` / `breed_custom` 拆词 + `PET_LIFECYCLE_QUERY_TERMS` 生命周期词 + 物种 + `health_notes`）；`target_species` 不符的商品不参与打分，无匹配时回落「同物种 + 热销」，不跨物种凑数。
+- 过敏源硬排除：`PET_ALLERGY_ALIASES` 展开中英别名（如 `chicken` ↔ `鸡肉` / `鸡`），在打分前按完整商品字段（名称 / 分类 / 标签 / 品种分组）过滤 catalog，命中即整条剔除；过滤后为空直接返回空数组，不回落热销。
+- 端点：`limit` 用 `Query(default=8, ge=1, le=20)` 校验（越界 422），返回 `{"items": [...]}`，条目与 AI 对话推荐的 `recommendations` 同构（`product_id` / `product_name` / `confidence` / `reason` 契约字段 + `id` / `name` / `price` / `image` / `slug` 兼容字段）；宠物不存在或不属于当前用户沿用 `_owned_pet_or_404` 返回 404。
+- 端到端验证发现并修复一处缺陷：初版把过敏过滤放在 `pick_recommendations()` 之后，而该函数输出已裁成前端契约字段（无 `category` / `tags` / `breed_groups`），过滤实际只能命中商品名，仅在标签或分类里声明过敏原的商品会漏掉。改为在打分前过滤 catalog，并补 `test_allergy_excluded_by_tags_only` 锁定该场景。
+- 测试：新增 `backend/tests/unit/application/test_pet_recommendations.py` 18 例（上架过滤、物种隔离、中英过敏别名排除、仅标签声明过敏原排除、`limit` 边界、空目录 / `pet=None` 退化、返回字段契约、`_pet_recommend_query` / `_pet_allergen_terms` / `_item_hits_terms` 纯函数）；`ruff check` / `ruff format --check` 通过，CI `test-backend` 全绿（Python 3.12）。
+- 端到端实测（本机容器 `forge-backend`，源码挂载 `/app/src`，重启容器后生效）：新注册账号 → 创建宠物（`GOLDEN_RETRIEVER` / `ADULT` / `allergies=["chicken"]`）→ `GET /recommendations?limit=3` 返回 3 条，字段为 `product_id` / `product_name` / `confidence` / `reason` / `id` / `name` / `price` / `image` / `slug`；`limit=0` 与 `limit=21` 均 422；不存在的宠物 ID 返回 404；商品目录 `total=36`。
+- 环境说明：本地后端 `.venv` 解释器为 Python 3.14，pywin32 缺 `_win32sysloader`，`mcp` SDK 导入即失败，导致 `tests/unit/api/test_admin_mcp_keys.py`、`tests/unit/infrastructure/test_mcp_auth.py` 共 15 例在本地报 `forge.mcp.auth` 解析失败——dev 基线同样复现，与本次改动无关；后端全量由 PR CI 的 `test-backend`（Python 3.12）兜底。
+- 文档同步：`docs/API-REFERENCE.md` §2.6（补 `limit` 范围、返回示例、推荐口径，删除从未实现的 `algorithm` 参数）、`docs/TODO-MASTER.md`（TM-09 关闭）、`CHANGELOG.md` [Unreleased]·新增、本文档。

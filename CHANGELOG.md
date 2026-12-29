@@ -31,6 +31,14 @@
 - Admin 新增 `GET|PUT|DELETE /api/admin/v1/currency-rates` 与 `PUT /api/admin/v1/currency-rates/settings`，权限 `exchange_rate:view` / `exchange_rate:manage`；删除默认结算币种的汇率返回 409 `CONFLICT`
 - 订单落库汇率快照：`orders.currency`/`base_currency`/`exchange_rate`/`exchange_rate_source`/`exchange_rate_at`，`order_items.base_price`；`OrderCreate` 新增 ISO-3 `currency`
 
+**宠物推荐真实实现（TM-09）**
+- `GET /api/v1/pets/{pet_id}/recommendations` 从占位 `{"items": []}` 改为真实推荐：`backend/src/forge/api/v1/pets.py` 调用 `recommend_for_pet()`，`limit` 校验 `1`–`20`（默认 `8`，越界 422）
+- `backend/src/forge/application/services/ai_chat_service.py` 新增 `recommend_for_pet()`：复用 `_catalog_snapshot` + `pick_recommendations` 同一套打分逻辑，只取 `status=active` 商品，查询词由宠物画像（`breed` / `breed_custom` / `lifecycle` / 物种 / `health_notes`）合成
+- 过敏源硬排除：`PET_ALLERGY_ALIASES` 中英别名展开后，在打分前按完整商品字段（名称 / 分类 / 标签 / 品种分组）过滤 catalog，命中即整条剔除；过滤后为空直接返回空数组，不回落热销（安全优先）。过滤位置必须在 `pick_recommendations` 之前——该函数输出已裁成前端契约字段，放到其后只能命中商品名
+- 物种隔离：`target_species` 不符的商品不参与打分，无匹配时回落「同物种 + 热销」，不跨物种凑数
+- 返回条目与 AI 对话推荐的 `recommendations` 同构：`product_id` / `product_name` / `confidence` / `reason` 为前端契约字段，`id` / `name` / `price` / `image` / `slug` 为兼容旧字段
+- 新增单测 `backend/tests/unit/application/test_pet_recommendations.py`（18 例：上架过滤、物种隔离、中英过敏别名排除、仅标签声明过敏原的排除、`limit` 边界、空目录 / `None` 退化、返回字段契约、纯函数展开）
+
 ### 变更
 
 **Admin 按钮级权限码覆盖（TM-10）**
