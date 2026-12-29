@@ -596,19 +596,23 @@ async def recommend_for_pet(
         getattr(pet, "species", "") or "",
     )
     query = _pet_recommend_query(pet, species)
-    # 先多取再过滤过敏，避免过滤后不足数
-    candidates = pick_recommendations(
+
+    # 过敏源必须在打分前按完整商品字段排除：pick_recommendations 的输出已裁成
+    # 前端契约字段（无 category / tags / breed_groups），放到其后过滤只能命中商品名，
+    # 会漏掉只在标签或分类里声明过敏原的商品。
+    excluded_terms = _pet_allergen_terms(getattr(pet, "allergies", None))
+    if excluded_terms:
+        catalog = [item for item in catalog if not _item_hits_terms(item, excluded_terms)]
+        if not catalog:
+            return []
+
+    return pick_recommendations(
         catalog,
         "",
         query,
-        limit=max(limit * 3, limit),
+        limit=limit,
         target_species=species or None,
     )
-
-    excluded_terms = _pet_allergen_terms(getattr(pet, "allergies", None))
-    if excluded_terms:
-        candidates = [item for item in candidates if not _item_hits_terms(item, excluded_terms)]
-    return candidates[:limit]
 
 
 def _pet_recommend_query(pet: Any, species: set[str]) -> str:

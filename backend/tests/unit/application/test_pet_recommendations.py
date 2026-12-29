@@ -105,9 +105,7 @@ class TestRecommendForPet:
         assert "chicken-1" not in ids, "过敏源命中商品必须硬排除"
         assert "salmon-1" in ids, "未命中过敏源的商品应保留"
 
-    async def test_alias_allergy_excluded_by_chinese_name(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    async def test_alias_allergy_excluded_by_chinese_name(self, monkeypatch: pytest.MonkeyPatch) -> None:
         catalog = [
             _item("beef-1", "成犬牛肉干粮", category="犬粮", species=["dog"], sales=50),
             _item("lamb-1", "成犬羊肉干粮", category="犬粮", species=["dog"], sales=5),
@@ -120,11 +118,21 @@ class TestRecommendForPet:
         assert "beef-1" not in ids, "英文过敏源应能通过别名命中中文商品名"
         assert "lamb-1" in ids
 
-    async def test_limit_is_respected(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def test_allergy_excluded_by_tags_only(self, monkeypatch: pytest.MonkeyPatch) -> None:
         catalog = [
-            _item(f"dog-{index}", f"Adult Dog Food No{index}", sales=100 - index)
-            for index in range(6)
+            _item("grain-1", "Adult Dog Dry Food A", tags=["with-chicken"], sales=50),
+            _item("grain-2", "Adult Dog Dry Food B", tags=["salmon"], sales=5),
         ]
+        monkeypatch.setattr(svc, "_catalog_snapshot", _CatalogSpy(catalog))
+
+        items = await svc.recommend_for_pet(object(), _pet(allergies=["chicken"]), limit=8)
+
+        ids = {row["product_id"] for row in items}
+        assert "grain-1" not in ids, "过敏原只在标签中声明时也必须排除"
+        assert "grain-2" in ids
+
+    async def test_limit_is_respected(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        catalog = [_item(f"dog-{index}", f"Adult Dog Food No{index}", sales=100 - index) for index in range(6)]
         monkeypatch.setattr(svc, "_catalog_snapshot", _CatalogSpy(catalog))
 
         items = await svc.recommend_for_pet(object(), _pet(), limit=2)
@@ -143,9 +151,7 @@ class TestRecommendForPet:
         assert await svc.recommend_for_pet(object(), None, limit=8) == []
         assert spy.calls == [], "pet 为空时不应查询商品目录"
 
-    async def test_response_keeps_frontend_contract(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    async def test_response_keeps_frontend_contract(self, monkeypatch: pytest.MonkeyPatch) -> None:
         catalog = [_item("dog-1", "Adult Dog Dry Food", sales=10)]
         monkeypatch.setattr(svc, "_catalog_snapshot", _CatalogSpy(catalog))
 
@@ -171,9 +177,7 @@ class TestPetRecommendQuery:
         assert "关节护理" in query
 
     def test_blank_fields_do_not_add_sections(self) -> None:
-        query = svc._pet_recommend_query(
-            _pet(breed="", breed_custom="", lifecycle="", health_notes=[]), set()
-        )
+        query = svc._pet_recommend_query(_pet(breed="", breed_custom="", lifecycle="", health_notes=[]), set())
         assert query == ""
 
 
