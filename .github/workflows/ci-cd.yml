@@ -184,6 +184,22 @@ jobs:
         # .npmrc 指向 npmmirror（无 audit 端点），audit 临时切官方 registry
         run: cd admin && pnpm audit --prod --audit-level=high --registry=https://registry.npmjs.org
 
+  # AIGC 水印门禁（DEV-RULES §6.1）：无条件全量运行，文档与图片变更同样拦截
+  aigc-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: AIGC watermark guard
+        run: python scripts/check-aigc.py
+
   security-scan:
     runs-on: ubuntu-latest
     steps:
@@ -198,7 +214,7 @@ jobs:
           ./gitleaks detect --source . --redact --verbose
 
   build-images:
-    needs: [test-backend, test-frontend, test-admin, security-scan]
+    needs: [test-backend, test-frontend, test-admin, security-scan, aigc-guard]
     runs-on: ubuntu-latest
     # main push（日常）或 v* tag push（正式发布，语义化版本见 DEV-RULES §15）
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')

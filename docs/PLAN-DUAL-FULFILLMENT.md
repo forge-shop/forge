@@ -153,4 +153,3 @@ P4 验证     ：质量门槛（ruff/format/mypy；admin typecheck/lint）+ e2e 
 | 历史 `procuring` 数据残留 | 前端/守卫集合不兼容会拒单 | D5：保留兼容读取集合，仅移除写入路径 |
 | `order_items` 新增列 NULL | 统计/导出按 mode 分支时 NPE | 读取侧统一 `mode or 'self'` 兜底 |
 | admin 重建遗漏 | 页面看不到新字段 | §11.2 容器产物 grep 核对 `fulfillment_mode` |
-*（内容由AI生成，仅供参考）*

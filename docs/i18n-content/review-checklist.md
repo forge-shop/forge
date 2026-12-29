@@ -1,14 +1,3 @@
----
-AIGC:
-    Label: "1"
-    ContentProducer: 001191440300708461136T1XGW3
-    ProduceID: 14f48488fead00d28e11c31f9845685c_78970564d9e311f1bc42525400638852
-    ReservedCode1: QCXCRWo2Xj0Sp1GBTXEaK7YP9NvEF1+Nsj5DpFMnGUeQZpLvjz+pOx8ynLhA+3PZ2a+jbA+fVSWssM6omkE1g0zb+k+FtyX8biUSC48Rgo6w7GsYPZcncSEWzyUWWlacSx0A3EEEh3ghoi/r1RBfMBVsnX/JN8f7BarWsCpDPp/TIoi6Fr/HbGX5N0I=
-    ContentPropagator: 001191440300708461136T1XGW3
-    PropagateID: 14f48488fead00d28e11c31f9845685c_78970564d9e311f1bc42525400638852
-    ReservedCode2: QCXCRWo2Xj0Sp1GBTXEaK7YP9NvEF1+Nsj5DpFMnGUeQZpLvjz+pOx8ynLhA+3PZ2a+jbA+fVSWssM6omkE1g0zb+k+FtyX8biUSC48Rgo6w7GsYPZcncSEWzyUWWlacSx0A3EEEh3ghoi/r1RBfMBVsnX/JN8f7BarWsCpDPp/TIoi6Fr/HbGX5N0I=
----
-
 # Forge 多语言 CMS 内容补齐 — 对标评审与上线前确认清单
 
 - 语言：`ar` / `de` / `fr`，共 11 页 × 3 = 33 篇
@@ -156,4 +145,3 @@ curl.exe -s -o NUL -w "%{http_code}`n" http://localhost:3000/ar/faqs
 ```
 
 内容为数据层变更，不涉及源码，无需重建镜像；若仅 Admin 缓存不刷新，按需清缓存即可。
-*（内容由AI生成，仅供参考）*
