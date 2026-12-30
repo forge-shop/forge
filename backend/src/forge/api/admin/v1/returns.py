@@ -109,10 +109,10 @@ async def archive_returns(
     numbers = [n.strip() for n in payload.return_numbers if n and n.strip()]
     if not numbers:
         raise APIError(ErrorCode.VALIDATION_ERROR, message="return_numbers cannot be empty.")
-    payload = await SQLAlchemyReturnRepository.archive_return_requests(db, numbers)
+    result_data = await SQLAlchemyReturnRepository.archive_return_requests(db, numbers)
     # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会读不到新值（§29）。
     await db.commit()
-    return payload
+    return result_data
 
 
 @router.delete("/{return_number}")
@@ -125,10 +125,9 @@ async def archive_return(
     result = await SQLAlchemyReturnRepository.archive_return_requests(db, [return_number])
     if result["archived"] == 0 and result["missing"]:
         raise APIError(ErrorCode.RETURN_NOT_FOUND)
-    payload = result
     # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会读不到新值（§29）。
     await db.commit()
-    return payload
+    return result
 
 
 @router.post("/unarchive")
@@ -141,10 +140,10 @@ async def unarchive_returns(
     numbers = [n.strip() for n in payload.return_numbers if n and n.strip()]
     if not numbers:
         raise APIError(ErrorCode.VALIDATION_ERROR, message="return_numbers cannot be empty.")
-    payload = await SQLAlchemyReturnRepository.unarchive_return_requests(db, numbers)
+    result_data = await SQLAlchemyReturnRepository.unarchive_return_requests(db, numbers)
     # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会读不到新值（§29）。
     await db.commit()
-    return payload
+    return result_data
 
 
 @router.get("/stats")

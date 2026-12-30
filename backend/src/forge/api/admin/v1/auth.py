@@ -69,7 +69,7 @@ async def login(body: LoginRequest, request: Request, db: AsyncSession = Depends
         "exp": datetime.now(UTC) + timedelta(minutes=settings.access_token_expire_minutes),
     }
     token = jwt.encode(payload, settings.secret_key, algorithm="HS256")
-    response_body = {
+    response_body: dict[str, object] = {
         "access_token": token,
         "token_type": "bearer",
         "user": {

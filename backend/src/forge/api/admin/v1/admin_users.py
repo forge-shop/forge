@@ -202,7 +202,6 @@ async def delete_admin_user(
         )
     await db.delete(user)
     await db.flush()
-    payload = {"ok": True}
     # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会读不到新值（§29）。
     await db.commit()
-    return payload
+    return {"ok": True}
