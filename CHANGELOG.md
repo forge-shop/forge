@@ -95,6 +95,12 @@
 
 ### 修复
 
+**写后读一致性（TM-17，PR #141）**
+- `api/admin/v1` 六个文件的 17 个写端点在返回响应前显式 `await db.commit()`：`admin_roles`（create/update/delete）、`admin_users`（create/update/assign_roles/delete）、`auth.login`、`orders`（archive/unarchive/archive_order）、`returns`（archive/unarchive/archive_return）、`shipments`（archive/unarchive/archive_shipment）；顺序统一为「先取 `payload` → `await db.commit()` → `return payload`」，避免 `expire_on_commit` 后读 ORM 属性触发懒加载
+- 横向审计覆盖 `api/` 下全部 139 个写端点：`api/v1` 全域已合规；`admin/v1/ai_config.py`、`admin/v1/supplier_sources.py`、`api/v1/ai.py` 由 service 层提交（`_save_store()` / `supplier_source_service` / `ai_chat_service`），端点内不重复 `commit()`
+- 修复前实测：角色 create/update/delete 各 0/5 命中，订单/退货/运单归档 3/5、取消归档 1/5~3/5；修复后 13 个用例各 5 轮全部通过（65/65）
+- 顺带登记缺陷：`admin_users.role` 列 `varchar(20)`，而 `create_role` 未限制角色 `name` 长度，角色名超过 20 字符后分配给管理员账号会返回 500（`StringDataRightTruncationError`）而非 400，登记 `docs/TODO-MASTER.md` TM-18
+
 **Admin 菜单权限（TM-08）**
 - `_filter_routes_by_roles` 浅拷贝路由节点后直接 `pop` 共享的 `meta["roles"]`，污染模块级 `AUTH_ROUTE_TREE`，后续请求按首个请求者的角色过滤，存在跨请求越权菜单泄露；改为复制 `meta` 到 `meta_copy` 后从副本移除
 - `GET /api/admin/v1/route/getUserRoutes` 仅取 `admin["role"]`（多角色时为首个角色），多角色账号接口已放行但菜单无入口；改为按 `admin["roles"]` 角色并集过滤

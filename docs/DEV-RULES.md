@@ -1559,7 +1559,9 @@ return payload               # 3. 最后返回
 1. **端点内提交**：写端点收尾按 §29.1 三步走；仓储层保持只 `flush()`，不把 `commit` 下沉到仓储。
 2. **写后读实测（新增 / 修改写端点后必做）**：写请求返回后**不插入任何其他请求**，立即读同一资源，连续 ≥5 轮。参考脚本 `temp/diag_race.ps1`：注册 → 循环「创建资源 → 立即 GET 详情 → 立即 GET 关联资源」。期望 5/5 成功；出现任一 404 或旧值即判定未修复。
 3. **三类写操作都要覆盖**：`create` / `update` / `delete` 逐个验证（更新后立即读应见新值，删除后立即读应 404）。
-4. **横向巡检**：`api/` 下所有写端点对齐本规则。已确认覆盖：auth（`auth_session_service` 相关端点）、pets（本次）。其余域按 `docs/TODO-MASTER.md` TM-17 排期审计。
+4. **横向巡检**：`api/` 下所有写端点对齐本规则。截至 2026-12-30（TM-17 / PR #141）已完成全量审计：`api/v1` 全域与 `api/admin/v1` 17 个端点已对齐；`admin/v1/ai_config.py`、`admin/v1/supplier_sources.py`、`api/v1/ai.py` 由 service 层提交（`_save_store()` / `supplier_source_service` / `ai_chat_service`），端点内**不重复** `commit()`；纯只读与外部调用端点（`check-names` / `search-similar` / `forensics-verify` / `test_channel` / `preview_tax`）不适用。
+5. **走 repo 的批量操作同样适用**：归档 / 取消归档这类端点在 `repo.xxx()` 内只 `execute()` / `flush()`，`await db.commit()` 必须落在**端点内、`return` 之前**（如 `admin/v1/orders.py` 的 `archive_orders`、`shipments.py` 的 `archive_shipments`）。禁止因为「写操作在 repo 里」就默认已提交。
+6. **审计方法**：用 AST 扫描 `api/` 下所有写端点，判定函数体内是否存在 `commit` 调用，未命中的再按调用链区分「端点内直接写库 / 经 service 已自提交 / 纯只读」。凭函数名或印象巡检会漏（`pets.py` 已修不等于其余域已修），扫描脚本每次横向审计都重跑。
 
 ### 29.3 禁止事项
 

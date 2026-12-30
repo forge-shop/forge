@@ -583,3 +583,17 @@ PROCURING → PROCURE_FAILED (采购失败)
 - 环境说明：本地沙箱拦截 pnpm 安装期的文件删除，`node_modules` 无法整体重建；改用 `--config.verify-deps-before-run=false` 运行脚本，并把已下载的 `.pnpm/tar@8.2.3` 补入 `node_modules/tar` 后完成 lint / typecheck / test / build，实际一致性以 CI 的 `pnpm install --frozen-lockfile` 为准。
 - 规则固化（§28 双问）：**稳定复现**（同一 lockfile 下 audit 必然失败，CI 日志逐条可复现，不存在偶发成分）；同形态 2 次（2026-12-25 `node-forge` 1.4.1、2026-12-30 `tar` 8.0.2）满足归纳门槛 → 补 `docs/DEV-RULES.md` §13.4 第 2 条细则「`overrides` / 版本钉死必须跟上 advisory 修复版本」，同步 `docs/DEV-RULES-INDEX.md` 映射（「portal-web 前端修改」补 §13.4）与变更记录。
 - 文档同步：`CHANGELOG.md` [Unreleased]·修复·CI、`docs/DEV-RULES.md` §13.4、`docs/DEV-RULES-INDEX.md`、本文档。
+
+## 2026-12-30 管理后台写端点写后读一致性横向整改（TM-17，PR #141）
+
+- 分支：`fix-tm17-write-read-commit`，从 `dev` 基线 `5c6272a`（PR #140 合并提交）拉出，未在 `dev` 上直接改动。
+- 审计方法：对 `backend/src/forge/api` 全部 139 个写端点（POST/PATCH/PUT/DELETE）做 AST 扫描，判定函数体内是否在返回前显式 `commit()`；未命中的再追踪调用链，区分「端点内直接写库」「经 service 已自提交」「纯只读 / 外部调用」三类。
+- 审计结论：100 个已合规、17 个必须修、22 个不需修（`check-names` / `search-similar` / `forensics-verify` 为纯 `select` 查询，`test_channel` / `test_provider` 为外部连通性测试，`preview_tax` 为纯计算，`upload_image` 只传 MinIO 不写库）。`api/v1` 全域已合规，无缺口。
+- 改动：`admin_roles`（create/update/delete）、`admin_users`（create/update/assign_roles/delete）、`auth.login`、`orders`（archive/unarchive/archive_order）、`returns`（archive/unarchive/archive_return）、`shipments`（archive/unarchive/archive_shipment）共 17 个端点改为「先取 `payload` → `await db.commit()` → `return payload`」；repo 层保持只 `flush()` / `execute()`，不把 commit 下沉。`login` 需先把响应体整体取出再提交，否则 `expire_on_commit` 后读 `admin.email` 会触发 async 懒加载。
+- 对照实验（§28 取证）：先把 6 个文件回退到 `dev` 版本 → 重启容器 → 同一脚本实测。结果：`roles.create_read` 0/5、`roles.update_read` 0/5、`roles.delete_read` 0/5、`admin_users.create_read` 0/5、`orders.archive_read` 3/5、`orders.unarchive_read` 1/5、`returns.archive_read` 3/5、`returns.unarchive_read` 3/5、`shipments.archive_read` 3/5、`shipments.unarchive_read` 1/5。
+- 修复后复测：同一脚本 13 个用例各 5 轮全部通过（65/65，`FAILURES: 0`）。每轮写请求返回后不插入任何其他请求立即读同一资源，列表类用例扫全量分页（`page_size=100`）确认可见性；`login.last_login_at` 因 `SlidingWindowLimiter(limit=5, window_seconds=60)` 首轮出现 2 次 429（非写后读缺陷），按 20 秒间隔补测 5/5。
+- 偶发判定：**偶发可解释**——触发条件是「写端点返回之后、`get_db` teardown 提交之前」这一窗口内发起读；角色类命中率 0/5（稳定失败），归档类 1/5~3/5，插入任意耗时请求即可掩盖。
+- 顺带发现并登记缺陷（TM-18）：`admin_users.role` 为 `varchar(20)`，而 `create_role` 不限制 `name` 长度。建 22 字符角色名后把该角色分配给管理员账号，`asyncpg.StringDataRightTruncationError: value too long for type character varying(20)` 导致 500；改用系统角色（`operator` / `support` / `admin` / `super_admin`）全部 200。属输入校验缺失，应在 `RoleCreate` / `RoleUpdate` 加长度约束或放宽列定义，本 PR 未修。
+- 环境说明：本机 `ruff` / `mypy` 通道不可用（宿主 Python 3.14 缺依赖、`uv` 缓存被沙箱拦截、后端镜像未装开发工具），质量门槛以 CI `test-backend`（Python 3.12）为准；本地已做 AST 语法校验与容器内运行时验证。本次无前端改动，按 §3.2 不涉及 Admin 镜像重建。
+- 数据清理：对照与复测产生的 `tm17r*` 角色、`tm17u*` / `tm17-single*` / `tm17-probe*` 管理员账号已在容器内清理（角色恢复 4 个系统角色、账号恢复 2 个既有管理员）；订单 / 退货 / 运单的归档与取消归档操作已全部还原。
+- 文档同步：`CHANGELOG.md` [Unreleased]·修复、`docs/TODO-MASTER.md`（TM-17 关闭 + 新增 TM-18）、`docs/DEV-RULES.md` §29.2（补第 5、6 条细则）、`docs/DEV-RULES-INDEX.md`、本文档。
