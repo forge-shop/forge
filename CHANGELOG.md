@@ -31,6 +31,14 @@
 - Admin 新增 `GET|PUT|DELETE /api/admin/v1/currency-rates` 与 `PUT /api/admin/v1/currency-rates/settings`，权限 `exchange_rate:view` / `exchange_rate:manage`；删除默认结算币种的汇率返回 409 `CONFLICT`
 - 订单落库汇率快照：`orders.currency`/`base_currency`/`exchange_rate`/`exchange_rate_source`/`exchange_rate_at`，`order_items.base_price`；`OrderCreate` 新增 ISO-3 `currency`
 
+**宠物推荐真实实现（TM-09）**
+- `GET /api/v1/pets/{pet_id}/recommendations` 从占位 `{"items": []}` 改为真实推荐：`backend/src/forge/api/v1/pets.py` 调用 `recommend_for_pet()`，`limit` 校验 `1`–`20`（默认 `8`，越界 422）
+- `backend/src/forge/application/services/ai_chat_service.py` 新增 `recommend_for_pet()`：复用 `_catalog_snapshot` + `pick_recommendations` 同一套打分逻辑，只取 `status=active` 商品，查询词由宠物画像（`breed` / `breed_custom` / `lifecycle` / 物种 / `health_notes`）合成
+- 过敏源硬排除：`PET_ALLERGY_ALIASES` 中英别名展开后，在打分前按完整商品字段（名称 / 分类 / 标签 / 品种分组）过滤 catalog，命中即整条剔除；过滤后为空直接返回空数组，不回落热销（安全优先）。过滤位置必须在 `pick_recommendations` 之前——该函数输出已裁成前端契约字段，放到其后只能命中商品名
+- 物种隔离：`target_species` 不符的商品不参与打分，无匹配时回落「同物种 + 热销」，不跨物种凑数
+- 返回条目与 AI 对话推荐的 `recommendations` 同构：`product_id` / `product_name` / `confidence` / `reason` 为前端契约字段，`id` / `name` / `price` / `image` / `slug` 为兼容旧字段
+- 新增单测 `backend/tests/unit/application/test_pet_recommendations.py`（18 例：上架过滤、物种隔离、中英过敏别名排除、仅标签声明过敏原的排除、`limit` 边界、空目录 / `None` 退化、返回字段契约、纯函数展开）
+
 ### 变更
 
 **Admin 按钮级权限码覆盖（TM-10）**
@@ -109,6 +117,11 @@
 - 新增 migration `0059_admin_manage_permission_codes`（`down_revision = 0058_auth_refresh_tokens`）：`upgrade()` 以 `INSERT ... ON CONFLICT DO UPDATE` 幂等写入三个权限并授予 `admin` / `operator`（不授予 `support`），`downgrade()` 反向清理
 - 修复后 `api/admin/v1/{content,orders,returns,resources}.py` 中 `require_permission` 引用的权限码全部有种子支撑，运营角色可执行内容 / 资源 / 发货 / 取消 / 收货 / 退货裁决等写操作，客服维持最小权限（仍 403）
 - 同步更新 `backend/tests/rbac/`：`SUPER_ADMIN_ONLY`、`SUPER_ADMIN_ONLY_CODES`、`UNREGISTERED_MODULES` 清空，路由权限审计棘轮锁定 `admin=52, operator=24, support=5`
+
+**宠物档案写事务提交时机（写后读一致性，§29）**
+- `backend/src/forge/api/v1/pets.py` 的 `create_pet` / `update_pet` / `delete_pet` 改为在返回响应前显式 `await db.commit()`（先取 `payload = xxx.to_dict()`、再提交、最后返回，规避 `expire_on_commit` 之后读 ORM 属性触发懒加载）：此前仓储层只 `flush()`，`commit()` 由 `get_db` 依赖在响应发送之后执行，导致 `POST /pets/` 返回 `201` 后立即请求 `GET /pets/{id}` 或 `GET /pets/{id}/recommendations` 在同条件 5 轮中有 3 轮返回 404，而数据库内记录已存在且 `owner_id` 与 token 用户一致
+- 修复后实测：创建宠物后立即读详情 / 推荐连续 5 轮 5/5 通过；`PATCH` 后立即读可见新值；`DELETE` 返回 `204` 后立即读为 `404`
+- 同形态此前在 auth 域出现过（`GET /auth/me` 偶发 404 `USER_NOT_FOUND`），按 §28 归纳门槛固化 `docs/DEV-RULES.md` §29「写事务提交时机：写后读一致性」并同步 `docs/DEV-RULES-INDEX.md` 映射；其余域写端点审计登记 `docs/TODO-MASTER.md` TM-17
 
 ## [0.1.0] - 2026-12-10
 

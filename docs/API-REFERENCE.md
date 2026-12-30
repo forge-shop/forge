@@ -200,8 +200,37 @@ Authorization: Bearer <token>
 ```
 
 **Query Params**:
-- `limit`: 10
-- `algorithm`: pet_profile (default) | collaborative | seasonal
+| 参数 | 类型 | 说明 |
+|---|---|---|
+| `limit` | int | 返回条数，范围 `1`–`20`，默认 `8` |
+
+**返回**
+```json
+{
+  "items": [
+    {
+      "product_id": "…",
+      "product_name": "…",
+      "confidence": 0.75,
+      "reason": "…",
+      "id": "…",
+      "name": "…",
+      "price": "$149.95",
+      "image": "https://…",
+      "slug": "…"
+    }
+  ]
+}
+```
+
+条目字段：`product_id` / `product_name` / `confidence` / `reason` 为前端契约字段，`id` / `name` / `price` / `image` / `slug` 为兼容旧字段（与 AI 对话推荐的 `recommendations` 条目同构，复用 `pick_recommendations`）。
+
+**推荐口径**
+- 只取上架商品（`status=active`），与 C 端商品列表口径一致；
+- 查询词由宠物画像合成：`breed` / `breed_custom` / `lifecycle` / 物种 / `health_notes`；
+- 物种严格一致：`species` 不符的商品不参与打分；无匹配时回落「同物种 + 热销」，不跨物种凑数；
+- **过敏源硬排除**：在打分前按完整商品字段（名称 / 分类 / 标签 / 品种分组）过滤 `allergies`，命中即整条剔除；过滤后无商品则返回空数组（不回落热销，安全优先）；
+- 宠物不存在或不属于当前用户返回 `404`；`limit` 越界返回 `422`。
 
 ---
 

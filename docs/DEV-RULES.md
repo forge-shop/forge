@@ -1536,4 +1536,44 @@ Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
 
 ---
 
-*最后更新：2026-12-25*
+## 29. 写事务提交时机：写后读一致性（强制）
+
+> **背景（2026-12-29）**：TM-09 端到端验证发现 `POST /api/v1/pets/` 返回 `201` 后**立即**请求 `GET /api/v1/pets/{id}/recommendations`，同条件 5 轮中 3 轮 404，`GET /api/v1/pets/{id}` 同样 404；而数据库内记录已存在、`owner_id` 与 token 用户一致。根因：`SQLAlchemyPetProfileRepository.create()` 只 `await db.flush()`，真正的 `commit()` 由 `get_db` 依赖在**响应发送之后**执行，客户端在提交完成前读到的是未提交状态。同形态此前已在 auth 域出现过一次——`GET /auth/me` 偶发 404 `USER_NOT_FOUND`，CHANGELOG 已记录"会话变更改为端点内显式 `await db.commit()`"的修复。按 §28 门槛（相同形态 ≥2 次、可执行 SOP、可写成"触发条件 + 正确做法 + 禁止事项"）固化本节。
+
+**铁律**：任何写端点（`POST` / `PATCH` / `PUT` / `DELETE`）必须在**返回响应之前**显式 `await db.commit()`。禁止依赖 `get_db` 依赖 teardown 阶段的提交来保证"写后立即读"可见性。
+
+### 29.1 正确写法
+
+```python
+payload = pet.to_dict()      # 1. 先把响应载荷取出来
+await db.commit()            # 2. 再提交，保证客户端收到响应时已落库
+return payload               # 3. 最后返回
+```
+
+三步顺序不可颠倒：ORM `expire_on_commit` 默认开启，`commit()` 之后再访问 ORM 属性会触发懒加载，在 async 会话下报 `MissingGreenlet`。
+
+### 29.2 执行步骤
+
+1. **端点内提交**：写端点收尾按 §29.1 三步走；仓储层保持只 `flush()`，不把 `commit` 下沉到仓储。
+2. **写后读实测（新增 / 修改写端点后必做）**：写请求返回后**不插入任何其他请求**，立即读同一资源，连续 ≥5 轮。参考脚本 `temp/diag_race.ps1`：注册 → 循环「创建资源 → 立即 GET 详情 → 立即 GET 关联资源」。期望 5/5 成功；出现任一 404 或旧值即判定未修复。
+3. **三类写操作都要覆盖**：`create` / `update` / `delete` 逐个验证（更新后立即读应见新值，删除后立即读应 404）。
+4. **横向巡检**：`api/` 下所有写端点对齐本规则。已确认覆盖：auth（`auth_session_service` 相关端点）、pets（本次）。其余域按 `docs/TODO-MASTER.md` TM-17 排期审计。
+
+### 29.3 禁止事项
+
+- **禁止**依赖 `get_db` teardown 提交，把"响应已返回"当成"数据已落库"；
+- **禁止**只修 `create` 不修 `update` / `delete`；
+- **禁止**用前端重试、`sleep`、加大连接池等方式掩盖提交时序；
+- **禁止**在 `commit()` 之后再读取 ORM 属性构造响应体；
+- **禁止**把"重启后好了""重跑就过了"当作写后读已修复的证据（§28.1）。
+
+### 29.4 反例
+
+| 时间 | 域 | 表现 | 同条件命中 |
+| --- | --- | --- | --- |
+| 2026-12 上旬 | auth | `GET /auth/me` 偶发 404 `USER_NOT_FOUND`，refresh 轮换结果可能不落地 | 已修复，CHANGELOG 有记录 |
+| 2026-12-29 | pets | `POST /pets/` 201 后立即 GET 详情 / 推荐返回 404，DB 内数据与 owner 均正常 | 修复前 3/5，修复后 5/5 |
+
+---
+
+*最后更新：2026-12-29*

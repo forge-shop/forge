@@ -34,6 +34,28 @@ MAX_CATALOG_ITEMS = 12
 MAX_RECOMMENDATIONS = 4
 MIN_RECOMMEND_SCORE = 5
 
+# 宠物档案 → 推荐查询词的映射（lifecycle 取值见 ORMPetProfile.lifecycle）
+PET_LIFECYCLE_QUERY_TERMS: dict[str, str] = {
+    "PUPPY_KITTEN": "puppy kitten 幼犬 幼猫",
+    "PUPPY": "puppy 幼犬",
+    "KITTEN": "kitten 幼猫",
+    "ADULT": "adult 成犬 成猫",
+    "SENIOR": "senior 老年犬 老年猫",
+}
+
+# 过敏源 → 商品文案中可能出现的中英表述（用于硬排除，不参与打分）
+# 注意：只用双字以上中文词与完整英文词，避免单字（如「牛」「鱼」）误伤「斗牛犬」「鱼油配方」等商品名
+PET_ALLERGY_ALIASES: dict[str, tuple[str, ...]] = {
+    "chicken": ("chicken", "poultry", "鸡肉"),
+    "beef": ("beef", "牛肉"),
+    "lamb": ("lamb", "羊肉"),
+    "fish": ("fish", "salmon", "tuna", "鱼肉", "鱼类", "三文鱼", "金枪鱼"),
+    "grain": ("grain", "wheat", "corn", "谷物", "小麦", "玉米"),
+    "dairy": ("dairy", "milk", "牛奶", "乳制品"),
+    "egg": ("egg", "鸡蛋", "蛋粉"),
+    "soy": ("soy", "soybean", "大豆"),
+}
+
 HANDOFF_REPLY_ZH = "抱歉，智能客服当前暂时无法应答，我已为你记录并转接人工客服，请稍后留意回复。"
 HANDOFF_REPLY_EN = (
     "Sorry, our AI assistant is temporarily unavailable. "
@@ -234,8 +256,8 @@ def _declared_species(product: Any) -> list[str]:
     return []
 
 
-async def _catalog_snapshot(db: AsyncSession) -> list[dict[str, Any]]:
-    page = await SQLAlchemyProductRepository.list_products(db, page=1, page_size=MAX_CATALOG_SCAN)
+async def _catalog_snapshot(db: AsyncSession, status: str | None = None) -> list[dict[str, Any]]:
+    page = await SQLAlchemyProductRepository.list_products(db, page=1, page_size=MAX_CATALOG_SCAN, status=status)
     items = page.get("items") or []
     snapshot: list[dict[str, Any]] = []
     pending: set[str] = set()
@@ -546,6 +568,98 @@ def pick_recommendations(
         }
         for score, _sales, item, hits in picked
     ]
+
+
+async def recommend_for_pet(
+    db: AsyncSession,
+    pet: Any,
+    limit: int = 8,
+) -> list[dict[str, Any]]:
+    """按宠物档案产出商品推荐（C 端 ``GET /pets/{id}/recommendations`` 使用）。
+
+    与 ``chat()`` 共用同一套 catalog 快照与 ``pick_recommendations`` 打分逻辑，差异在于：
+
+    - 没有用户提问，查询词由宠物画像合成（品种 / 品种备注 / 生命周期 / 物种）；
+    - 只取上架商品（``status=active``），与 C 端商品列表口径一致；
+    - **过敏源做硬排除**：命中过敏原表述的商品直接剔除，安全优先，不参与打分；
+    - 无匹配时回落到「物种相符 + 热销」，绝不跨物种凑数（沿用 pick_recommendations 兜底）。
+    """
+    if pet is None:
+        return []
+    catalog = await _catalog_snapshot(db, status="active")
+    if not catalog:
+        return []
+
+    species = _detect_species(
+        getattr(pet, "breed", "") or "",
+        getattr(pet, "breed_custom", "") or "",
+        getattr(pet, "species", "") or "",
+    )
+    query = _pet_recommend_query(pet, species)
+
+    # 过敏源必须在打分前按完整商品字段排除：pick_recommendations 的输出已裁成
+    # 前端契约字段（无 category / tags / breed_groups），放到其后过滤只能命中商品名，
+    # 会漏掉只在标签或分类里声明过敏原的商品。
+    excluded_terms = _pet_allergen_terms(getattr(pet, "allergies", None))
+    if excluded_terms:
+        catalog = [item for item in catalog if not _item_hits_terms(item, excluded_terms)]
+        if not catalog:
+            return []
+
+    return pick_recommendations(
+        catalog,
+        "",
+        query,
+        limit=limit,
+        target_species=species or None,
+    )
+
+
+def _pet_recommend_query(pet: Any, species: set[str]) -> str:
+    """把宠物档案拼成可用于商品打分的查询词。"""
+    parts: list[str] = []
+    for field in ("breed", "breed_custom"):
+        value = str(getattr(pet, field, "") or "").strip()
+        if value:
+            # 枚举形态（GOLDEN_RETRIEVER / MAIN_COON）拆词后与商品文案更容易重合
+            parts.append(value.replace("_", " ").replace("-", " ").lower())
+    lifecycle = str(getattr(pet, "lifecycle", "") or "").strip().upper()
+    lifecycle_terms = PET_LIFECYCLE_QUERY_TERMS.get(lifecycle)
+    if lifecycle_terms:
+        parts.append(lifecycle_terms)
+    parts.extend(sorted(species))
+    for note in getattr(pet, "health_notes", None) or []:
+        text = str(note).strip()
+        if text:
+            parts.append(text)
+    return " ".join(parts)
+
+
+def _pet_allergen_terms(allergies: Any) -> set[str]:
+    """过敏源 → 需要排除的商品文案关键词集合。"""
+    terms: set[str] = set()
+    for raw in allergies or []:
+        key = str(raw).strip().lower()
+        if not key:
+            continue
+        terms.add(key)
+        for alias_key, aliases in PET_ALLERGY_ALIASES.items():
+            if alias_key in key or key in alias_key:
+                terms.update(alias.lower() for alias in aliases)
+    return terms
+
+
+def _item_hits_terms(item: dict[str, Any], terms: set[str]) -> bool:
+    """商品名/分类/标签/品种分组中是否命中任一关键词。"""
+    haystack = " ".join(
+        [
+            str(item.get("name", "")),
+            str(item.get("category", "")),
+            " ".join(str(tag) for tag in item.get("tags") or []),
+            " ".join(str(group) for group in item.get("breed_groups") or []),
+        ]
+    ).lower()
+    return any(term and term in haystack for term in terms)
 
 
 async def _resolve_pet(db: AsyncSession, pet_id: str | None, user_id: UUID | None) -> Any:

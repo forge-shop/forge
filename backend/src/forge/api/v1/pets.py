@@ -16,17 +16,22 @@ from datetime import date, datetime, time
 from typing import Any, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from forge.api.v1.auth import get_current_user
+from forge.application.services.ai_chat_service import recommend_for_pet
 from forge.infrastructure.persistence.models import ORMPetProfile
 from forge.infrastructure.persistence.repositories.pet_repo import SQLAlchemyPetProfileRepository
 from forge.infrastructure.persistence.repositories.user_repo import SQLAlchemyUserRepository
 from forge.main.dependencies import get_db
 
 router = APIRouter(tags=["C-end Pets"])
+
+# 推荐接口默认/上限条数（前端商品卡片一屏 8 个）
+DEFAULT_RECOMMENDATION_LIMIT = 8
+MAX_RECOMMENDATION_LIMIT = 20
 
 
 # ---------------------------------------------------------------------------
@@ -134,7 +139,10 @@ async def create_pet(
             "birthday": _to_datetime(body.birthday),
         },
     )
-    return pet.to_dict()
+    payload = pet.to_dict()
+    # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会查不到（404）。
+    await db.commit()
+    return payload
 
 
 @router.get("/pets/{pet_id}")
@@ -161,7 +169,10 @@ async def update_pet(
     if "birthday" in data:
         data["birthday"] = _to_datetime(data["birthday"])
     updated = await SQLAlchemyPetProfileRepository.update(db, pet, data)
-    return updated.to_dict()
+    payload = updated.to_dict()
+    # 同 create：写后立即读要能读到最新状态，提交放在返回之前。
+    await db.commit()
+    return payload
 
 
 @router.delete("/pets/{pet_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -173,16 +184,24 @@ async def delete_pet(
     owner_id = await _current_owner_id(user_claims, db)
     pet = await _owned_pet_or_404(db, pet_id, owner_id)
     await SQLAlchemyPetProfileRepository.delete(db, pet)
+    # 同 create：删除必须在返回 204 之前落库，否则紧随的读请求仍能看到旧数据。
+    await db.commit()
     return None
 
 
 @router.get("/pets/{pet_id}/recommendations")
 async def pet_recommendations(
     pet_id: str,
+    limit: int = Query(default=DEFAULT_RECOMMENDATION_LIMIT, ge=1, le=MAX_RECOMMENDATION_LIMIT),
     user_claims: dict[str, object] = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """宠物个性化商品推荐（契约占位，先返回空列表，后续接入 AI 推荐链路）。"""
+    """宠物个性化商品推荐。
+
+    口径：只推荐上架商品（``status=active``）；过敏源命中直接排除；
+    品种/生命周期/物种参与打分；无匹配时回落为该物种热销，不跨物种凑数。
+    """
     owner_id = await _current_owner_id(user_claims, db)
-    await _owned_pet_or_404(db, pet_id, owner_id)
-    return {"items": []}
+    pet = await _owned_pet_or_404(db, pet_id, owner_id)
+    items = await recommend_for_pet(db, pet, limit=limit)
+    return {"items": items}
