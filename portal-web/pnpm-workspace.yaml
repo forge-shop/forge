@@ -7,7 +7,7 @@ allowBuilds:
   vue-demi: true
 overrides:
   browserslist: 4.28.8
-  tar: 8.0.2
+  tar: 8.2.3
   cross-spawn: 7.1.1
   ws: 8.23.0
   js-yaml: 4.3.2
