@@ -238,3 +238,68 @@ class TestRolesAPI:
         finally:
             test_client.app.dependency_overrides.clear()
         assert resp.status_code == 403
+
+
+
+class TestRoleCreateNameLength:
+    """TM-18：角色名长度与 admin_users.role 列宽不匹配的防护。"""
+
+    def test_name_too_long_rejected(self, test_client):
+        _setup_auth(test_client)
+        try:
+            resp = test_client.post(
+                "/api/admin/v1/roles/",
+                json={"name": "r" * 51, "display_name": "超长角色"},
+            )
+        finally:
+            test_client.app.dependency_overrides.clear()
+        assert resp.status_code == 422
+
+    def test_name_at_max_length_accepted(self, test_client):
+        _setup_auth(test_client)
+        role = _role(name="r" * 50)
+        _setup_session(
+            test_client,
+            [
+                _scalar_result(None),
+                _scalars_result([]),
+                _scalar_one_result(role),
+            ],
+        )
+        try:
+            resp = test_client.post(
+                "/api/admin/v1/roles/",
+                json={"name": "r" * 50, "display_name": "边界长度"},
+            )
+        finally:
+            test_client.app.dependency_overrides.clear()
+        assert resp.status_code == 200
+        assert len(resp.json()["name"]) == 50
+
+    def test_display_name_too_long_rejected(self, test_client):
+        _setup_auth(test_client)
+        try:
+            resp = test_client.post(
+                "/api/admin/v1/roles/",
+                json={"name": "ok", "display_name": "d" * 101},
+            )
+        finally:
+            test_client.app.dependency_overrides.clear()
+        assert resp.status_code == 422
+
+    def test_empty_name_rejected(self, test_client):
+        _setup_auth(test_client)
+        try:
+            resp = test_client.post(
+                "/api/admin/v1/roles/",
+                json={"name": "", "display_name": "空名"},
+            )
+        finally:
+            test_client.app.dependency_overrides.clear()
+        assert resp.status_code == 422
+
+    def test_admin_user_role_column_covers_role_name(self):
+        """ORM 列宽必须覆盖 roles.name(50)，否则回写角色名会截断报错（TM-18）。"""
+        from forge.infrastructure.persistence.models import ORMAdminUser, ORMRole
+
+        assert ORMAdminUser.__table__.c.role.type.length >= ORMRole.__table__.c.name.type.length

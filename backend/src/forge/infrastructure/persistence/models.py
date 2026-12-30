@@ -615,8 +615,9 @@ class ORMAdminUser(Base):
     email = Column(String(320), nullable=False, unique=True)
     password_hash: Mapped[str] = mapped_column(String(128), nullable=False)
     display_name = Column(String(200), nullable=False)
-    role = Column(String(20), nullable=False, default="super_admin", server_default="super_admin")
+    role = Column(String(64), nullable=False, default="super_admin", server_default="super_admin")
     # 兼容旧代码：新逻辑以 admin_user_roles 多对多为准，role 字段保留首个角色名
+    # 列宽 64 覆盖 roles.name（VARCHAR(50)）并留余量，避免角色名回写时截断报错（TM-18）
     roles: Mapped[list[ORMRole]] = relationship(
         "ORMRole",
         secondary="admin_user_roles",
