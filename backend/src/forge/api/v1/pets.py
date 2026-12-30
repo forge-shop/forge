@@ -139,7 +139,10 @@ async def create_pet(
             "birthday": _to_datetime(body.birthday),
         },
     )
-    return pet.to_dict()
+    payload = pet.to_dict()
+    # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会查不到（404）。
+    await db.commit()
+    return payload
 
 
 @router.get("/pets/{pet_id}")
@@ -166,7 +169,10 @@ async def update_pet(
     if "birthday" in data:
         data["birthday"] = _to_datetime(data["birthday"])
     updated = await SQLAlchemyPetProfileRepository.update(db, pet, data)
-    return updated.to_dict()
+    payload = updated.to_dict()
+    # 同 create：写后立即读要能读到最新状态，提交放在返回之前。
+    await db.commit()
+    return payload
 
 
 @router.delete("/pets/{pet_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -178,6 +184,8 @@ async def delete_pet(
     owner_id = await _current_owner_id(user_claims, db)
     pet = await _owned_pet_or_404(db, pet_id, owner_id)
     await SQLAlchemyPetProfileRepository.delete(db, pet)
+    # 同 create：删除必须在返回 204 之前落库，否则紧随的读请求仍能看到旧数据。
+    await db.commit()
     return None
 
 
