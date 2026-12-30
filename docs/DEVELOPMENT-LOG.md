@@ -597,3 +597,16 @@ PROCURING → PROCURE_FAILED (采购失败)
 - 环境说明：本机 `ruff` / `mypy` 通道不可用（宿主 Python 3.14 缺依赖、`uv` 缓存被沙箱拦截、后端镜像未装开发工具），质量门槛以 CI `test-backend`（Python 3.12）为准；本地已做 AST 语法校验与容器内运行时验证。本次无前端改动，按 §3.2 不涉及 Admin 镜像重建。
 - 数据清理：对照与复测产生的 `tm17r*` 角色、`tm17u*` / `tm17-single*` / `tm17-probe*` 管理员账号已在容器内清理（角色恢复 4 个系统角色、账号恢复 2 个既有管理员）；订单 / 退货 / 运单的归档与取消归档操作已全部还原。
 - 文档同步：`CHANGELOG.md` [Unreleased]·修复、`docs/TODO-MASTER.md`（TM-17 关闭 + 新增 TM-18）、`docs/DEV-RULES.md` §29.2（补第 5、6 条细则）、`docs/DEV-RULES-INDEX.md`、本文档。
+
+## 2026-12-30 角色名长度与 admin_users.role 列宽对齐（TM-18）
+
+- 分支：`fix-tm18-role-name-length`，从 `dev` 基线 `bf9b960`（PR #141 合并提交）拉出，未在 `dev` 上直接改动。
+- 缺陷成因：`roles.name` 为 `VARCHAR(50)`，`admin_users.role` 为 `VARCHAR(20)`；`assign_roles` 会把首个角色名回写到 `admin_users.role`（兼容旧字段）。`RoleCreate.name` 无长度约束，角色名 21~50 字符可创建成功，但分配给管理员时 `asyncpg.StringDataRightTruncationError: value too long for type character varying(20)`，接口 500、角色分配整体失败。
+- 改动：migration `0060_widen_admin_users_role` 把列放宽到 `VARCHAR(64)`（覆盖 50 并留余量，`downgrade` 用 `postgresql_using="left(role, 20)"` 保证可回退）；`models.py` 的 `ORMAdminUser.role` 同步改 `String(64)`；`RoleCreate.name` / `display_name` 增加 `Field(min_length=1, max_length=50/100)`，超长在请求校验阶段返回 422。
+- 执行顺序（§14.1/§14.2）：先用 `pg_dump` 备份到 `temp/backup_before_tm18.sql`（约 1.03 MB），再把新 migration 文件 `podman cp` 进容器，容器内 `alembic upgrade head`（0059 → 0060），随后查 `information_schema.columns` 确认宽度 64。
+- 单测：`backend/tests/unit/api/test_admin_roles.py::TestRoleCreateNameLength` 新增 5 例（51 字符 422、50 字符通过、`display_name` 101 字符 422、空名 422、ORM 列宽 ≥ `roles.name`）。本机无可用 pytest 环境，改用容器内 `python` 直接跑 Pydantic 校验与 ORM 宽度断言，6 项全 PASS，全量回归以 CI `test-backend` 为准。
+- 端到端（容器内 `temp/tm18_e2e.py`）：51 字符角色名 422；50 字符角色名 200；21~50 字符角色（本轮用 24 字符）创建 → 分配给新管理员 → 立即读，连续 5 轮，共 12 项断言全部通过（`TOTAL=12 PASSED=12 FAILURES=0`）；`admin_users.role` 字段与角色名逐字一致。
+- 偶发判定（§28）：**稳定复现**。事务内把列临时改回 `varchar(20)` 后写入 24 字符必然报 `ERROR: value too long for type character varying(20)`，与角色名具体内容无关，只与长度阈值相关；修复后同条件 5/5 通过。
+- 规则归纳（§28 第 2 问）：满足五门槛（同类形态在第 2 次出现——TM-17 复测已登记；缺口是「跨表回写的宽度兼容检查」无流程约束；修复动作可枚举；可写触发条件+正确做法+禁止事项；可挂靠 §13.5），新增 `docs/DEV-RULES.md` §13.5.7「ORM 列宽与请求模型长度约束对齐（强制）」并同步 `docs/DEV-RULES-INDEX.md` 映射与变更记录。
+- 数据清理：测试用 `tm18role*` / `tm18u*` 全部清理，库内恢复 4 个系统角色、2 个既有管理员；对照实验只在事务内做 DDL 并 `ROLLBACK`，未改真实列宽。
+- 文档同步：`CHANGELOG.md` [Unreleased]·修复、`docs/TODO-MASTER.md`（TM-18 关闭）、`docs/DEV-RULES.md` §13.5.7、`docs/DEV-RULES-INDEX.md`。

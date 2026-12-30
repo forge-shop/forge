@@ -760,6 +760,31 @@ podman exec forge-postgres psql -U postgres -d forge -c "SELECT count(*) FROM di
 
 ---
 
+### 13.5.7 ORM 列宽与请求模型长度约束对齐（强制，2026-12-30 补）
+
+**触发条件**：新增/修改 ORM 列宽；或存在“把 A 表的字符串值回写到 B 表列”的跨表赋值（如把 `roles.name` 写入 `admin_users.role`）；或对外暴露可提交的字符串字段。
+
+**铁律**：**目标列宽必须 ≥ 所有可能写入它的来源字段上限**；对外可提交的字符串字段必须在 Pydantic 模型上声明 `min_length` / `max_length`，与 DB 列宽一致，超长在请求校验阶段返回 422，禁止落到数据库层报 500。
+
+**执行步骤**：
+
+1. **改列前先找来源**：列出所有会写入该列的字段/表列，取最大上限作为目标列宽（必要时留余量），不为“够用就行”而卡到刚好相等
+2. **跨表回写必须做宽度兼容检查**：`A.name(VARCHAR(n)) -> B.col(VARCHAR(m))` 时若 `n > m` 即为缺陷，即使当前数据没超长也必须修
+3. **请求模型与 DB 对齐**：`Field(min_length=..., max_length=<列宽>)`；`display_name` 等相邻字段同样对齐，避免同类 500
+4. **补边界单测**：`max_length` 恰好通过 + `max_length + 1` 返回 422 + 空值拒绝；若涉及跨表回写，再补一条 ORM 列宽断言（目标列宽 ≥ 来源列宽）
+5. **migration 必须给 downgrade 安全转换**：收窄列宽用 `postgresql_using="left(col, N)"`，避免库内已有超长值时降级直接失败
+6. **验证方式**：容器内 `alembic upgrade head` 后查 `information_schema.columns` 确认宽度；e2e 覆盖“创建长值 → 分配/回写 → 立即读”5 轮
+
+**禁止事项**：
+
+- **禁止**依赖数据库 `StringDataRightTruncationError` 作为校验手段（客户端拿到的是无信息 500）
+- **禁止**只改 ORM 声明不改 migration，或只改 migration 不改 ORM（两处不一致会让本地测试通过、真实库报错）
+- **禁止**只加 `min_length` 不加 `max_length`，或用 `constr` 一处、`Column(String)` 另一处各写各的
+
+**反例（2026-12-30，TM-18）**：`admin_users.role` 为 `VARCHAR(20)`，`roles.name` 为 `VARCHAR(50)`，`RoleCreate.name` 无长度约束。角色名 21~50 字符时创建成功，但 `assign_roles` 把首个角色名回写 `admin_users.role` 时触发 `asyncpg.StringDataRightTruncationError: value too long for type character varying(20)`，接口 500、角色分配整体失败（事务内同条件必然报错，判定稳定复现）。修复：migration `0060_widen_admin_users_role` 放宽到 `VARCHAR(64)` + `RoleCreate.name/display_name` 加 `Field(max_length=50/100)` + 边界单测。
+
+---
+
 ## 14. 数据与发布安全（强制）
 
 > **核心原则**：数据库变更与生产发布是不可逆操作的高危区，任何变更必须可回滚、可恢复、可验证。
