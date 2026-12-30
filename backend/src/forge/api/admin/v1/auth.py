@@ -69,7 +69,7 @@ async def login(body: LoginRequest, request: Request, db: AsyncSession = Depends
         "exp": datetime.now(UTC) + timedelta(minutes=settings.access_token_expire_minutes),
     }
     token = jwt.encode(payload, settings.secret_key, algorithm="HS256")
-    return {
+    response_body = {
         "access_token": token,
         "token_type": "bearer",
         "user": {
@@ -79,6 +79,9 @@ async def login(body: LoginRequest, request: Request, db: AsyncSession = Depends
             "role": admin.role,
         },
     }
+    # 显式提交：last_login_at 必须在响应前落库，否则紧随的读请求看到旧登录时间（§29）。
+    await db.commit()
+    return response_body
 
 
 @router.get("/me", response_model=UserInfo)

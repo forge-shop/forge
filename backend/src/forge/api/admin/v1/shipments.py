@@ -51,7 +51,10 @@ async def archive_shipments(
     if not ids:
         raise APIError(ErrorCode.VALIDATION_ERROR, message="shipment_ids cannot be empty.")
     repo = SQLAlchemyAdminShipmentRepository()
-    return await repo.archive_shipments(db, ids)
+    payload = await repo.archive_shipments(db, ids)
+    # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会读不到新值（§29）。
+    await db.commit()
+    return payload
 
 
 @router.delete("/{shipment_id}")
@@ -65,7 +68,10 @@ async def archive_shipment(
     result = await repo.archive_shipments(db, [shipment_id])
     if result["archived"] == 0 and result["missing"]:
         raise APIError(ErrorCode.INVALID_ID, message="Shipment does not exist.")
-    return result
+    payload = result
+    # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会读不到新值（§29）。
+    await db.commit()
+    return payload
 
 
 @router.post("/unarchive")
@@ -79,4 +85,7 @@ async def unarchive_shipments(
     if not ids:
         raise APIError(ErrorCode.VALIDATION_ERROR, message="shipment_ids cannot be empty.")
     repo = SQLAlchemyAdminShipmentRepository()
-    return await repo.unarchive_shipments(db, ids)
+    payload = await repo.unarchive_shipments(db, ids)
+    # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会读不到新值（§29）。
+    await db.commit()
+    return payload

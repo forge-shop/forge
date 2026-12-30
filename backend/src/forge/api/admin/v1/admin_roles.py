@@ -115,7 +115,10 @@ async def create_role(
     fresh = (
         await db.execute(select(ORMRole).where(ORMRole.id == role.id).options(selectinload(ORMRole.permissions)))
     ).scalar_one()
-    return _role_dict(fresh)
+    payload = _role_dict(fresh)
+    # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会查不到（§29）。
+    await db.commit()
+    return payload
 
 
 @router.put("/{role_id}")
@@ -144,7 +147,10 @@ async def update_role(
     if body.permission_ids is not None:
         role.permissions = await _load_permissions(db, body.permission_ids)
     await db.flush()
-    return _role_dict(role)
+    payload = _role_dict(role)
+    # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会查不到（§29）。
+    await db.commit()
+    return payload
 
 
 @router.delete("/{role_id}")
@@ -163,4 +169,6 @@ async def delete_role(
         )
     await db.delete(role)
     await db.flush()
+    # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会查不到（§29）。
+    await db.commit()
     return {"ok": True}

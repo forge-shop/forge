@@ -266,7 +266,10 @@ async def archive_orders(
     if not numbers:
         raise APIError(ErrorCode.VALIDATION_ERROR, message="order_numbers cannot be empty.")
     repo = SQLAlchemyOrderRepository()
-    return await repo.archive_orders(db, numbers)
+    payload = await repo.archive_orders(db, numbers)
+    # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会读不到新值（§29）。
+    await db.commit()
+    return payload
 
 
 @router.delete("/{order_number}")
@@ -280,7 +283,10 @@ async def archive_order(
     result = await repo.archive_orders(db, [order_number])
     if result["archived"] == 0 and result["missing"]:
         raise APIError(ErrorCode.ORDER_NOT_FOUND)
-    return result
+    payload = result
+    # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会读不到新值（§29）。
+    await db.commit()
+    return payload
 
 
 @router.post("/unarchive")
@@ -294,7 +300,10 @@ async def unarchive_orders(
     if not numbers:
         raise APIError(ErrorCode.VALIDATION_ERROR, message="order_numbers cannot be empty.")
     repo = SQLAlchemyOrderRepository()
-    return await repo.unarchive_orders(db, numbers)
+    payload = await repo.unarchive_orders(db, numbers)
+    # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会读不到新值（§29）。
+    await db.commit()
+    return payload
 
 
 @router.get("/export")
