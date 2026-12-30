@@ -560,3 +560,16 @@ PROCURING → PROCURE_FAILED (采购失败)
 - 端到端实测（本机容器 `forge-backend`，源码挂载 `/app/src`，重启容器后生效）：新注册账号 → 创建宠物（`GOLDEN_RETRIEVER` / `ADULT` / `allergies=["chicken"]`）→ `GET /recommendations?limit=3` 返回 3 条，字段为 `product_id` / `product_name` / `confidence` / `reason` / `id` / `name` / `price` / `image` / `slug`；`limit=0` 与 `limit=21` 均 422；不存在的宠物 ID 返回 404；商品目录 `total=36`。
 - 环境说明：本地后端 `.venv` 解释器为 Python 3.14，pywin32 缺 `_win32sysloader`，`mcp` SDK 导入即失败，导致 `tests/unit/api/test_admin_mcp_keys.py`、`tests/unit/infrastructure/test_mcp_auth.py` 共 15 例在本地报 `forge.mcp.auth` 解析失败——dev 基线同样复现，与本次改动无关；后端全量由 PR CI 的 `test-backend`（Python 3.12）兜底。
 - 文档同步：`docs/API-REFERENCE.md` §2.6（补 `limit` 范围、返回示例、推荐口径，删除从未实现的 `algorithm` 参数）、`docs/TODO-MASTER.md`（TM-09 关闭）、`CHANGELOG.md` [Unreleased]·新增、本文档。
+
+## 2026-12-29 宠物档案写后读一致性（§29 固化，TM-17）
+
+- 分支：继续在 `fix-tm09-pet-recommendations`（同一次 TM-09 验收中发现，未另起分支）。
+- 发现：TM-09 端到端验收时，`POST /pets/` 返回 `201` 后**立即**请求 `GET /pets/{id}/recommendations`，同条件 5 轮中 3 轮返回 404，`GET /pets/{id}` 同样 404。
+- 排查证据：① 容器内 `psql` 直查 `pet_profiles`，5 只宠物全部落库、`owner_id` 与 `users.id` 一致；② 后端日志显示 404 请求前的 SQL 正常执行（`users` 按 email、`pet_profiles` 按 id），随后 `ROLLBACK`；③ 代码核对 `SQLAlchemyPetProfileRepository.create/update/delete` 只 `await db.flush()`，真正的 `commit()` 在 `main/dependencies.py` 的 `get_db` 依赖 teardown 阶段执行。
+- 根因：FastAPI 的 `yield` 依赖退出代码在响应发送之后运行，写端点返回 `201` / `204` 时事务尚未提交，紧随的读请求读到未提交状态 → `pet is None` → 404。
+- 修复：`api/v1/pets.py` 的 `create_pet` / `update_pet` / `delete_pet` 在返回前显式 `await db.commit()`，顺序为「先取 `payload = xxx.to_dict()` → `await db.commit()` → `return payload`」，避免 `expire_on_commit` 之后读 ORM 属性触发懒加载。
+- 验证（§28 双问口径）：修复前同一脚本 `temp/diag_race.ps1` 5 轮 = 2 成功 / 3 轮 404（`imm-recommend` 与 `imm-get` 同时 404）；修复后同一脚本 5 轮 = 5/5 200。`temp/e2e_pets_rw.ps1` 覆盖三类写操作：创建后立即读为 `OldName`、`PATCH` 后立即读为 `NewName`、`DELETE` 返回 `204` 后立即读为 `404`。
+- 偶发判定：**偶发可解释**——触发条件可命名（写端点返回之后、`get_db` teardown 提交完成之前发起读），命中 3/5；插入任意耗时请求（如先请求 `GET /products`）即可掩盖，早期两轮脚本正是先取商品目录才未复现。
+- 规则固化：新增 `docs/DEV-RULES.md` §29「写事务提交时机：写后读一致性（强制）」，并同步 `docs/DEV-RULES-INDEX.md` 映射（「后端 API / 服务代码修改」「Bug 排查 / 故障定位」）与变更记录；同形态此前在 auth 域出现过（`GET /auth/me` 偶发 404 `USER_NOT_FOUND`），满足 §28「相同形态 ≥2 次」的归纳门槛。
+- 遗留：其余域写端点（`cart` / `orders` / `returns` / `content` / `resources` 及 `api/admin/v1`）尚未按 §29 逐一对齐，登记 `docs/TODO-MASTER.md` TM-17。
+- 文档同步：`CHANGELOG.md` [Unreleased]·修复、`docs/TODO-MASTER.md`（新增 TM-17）、`docs/DEV-RULES.md` §29、`docs/DEV-RULES-INDEX.md`、本文档。

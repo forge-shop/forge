@@ -118,6 +118,11 @@
 - 修复后 `api/admin/v1/{content,orders,returns,resources}.py` 中 `require_permission` 引用的权限码全部有种子支撑，运营角色可执行内容 / 资源 / 发货 / 取消 / 收货 / 退货裁决等写操作，客服维持最小权限（仍 403）
 - 同步更新 `backend/tests/rbac/`：`SUPER_ADMIN_ONLY`、`SUPER_ADMIN_ONLY_CODES`、`UNREGISTERED_MODULES` 清空，路由权限审计棘轮锁定 `admin=52, operator=24, support=5`
 
+**宠物档案写事务提交时机（写后读一致性，§29）**
+- `backend/src/forge/api/v1/pets.py` 的 `create_pet` / `update_pet` / `delete_pet` 改为在返回响应前显式 `await db.commit()`（先取 `payload = xxx.to_dict()`、再提交、最后返回，规避 `expire_on_commit` 之后读 ORM 属性触发懒加载）：此前仓储层只 `flush()`，`commit()` 由 `get_db` 依赖在响应发送之后执行，导致 `POST /pets/` 返回 `201` 后立即请求 `GET /pets/{id}` 或 `GET /pets/{id}/recommendations` 在同条件 5 轮中有 3 轮返回 404，而数据库内记录已存在且 `owner_id` 与 token 用户一致
+- 修复后实测：创建宠物后立即读详情 / 推荐连续 5 轮 5/5 通过；`PATCH` 后立即读可见新值；`DELETE` 返回 `204` 后立即读为 `404`
+- 同形态此前在 auth 域出现过（`GET /auth/me` 偶发 404 `USER_NOT_FOUND`），按 §28 归纳门槛固化 `docs/DEV-RULES.md` §29「写事务提交时机：写后读一致性」并同步 `docs/DEV-RULES-INDEX.md` 映射；其余域写端点审计登记 `docs/TODO-MASTER.md` TM-17
+
 ## [0.1.0] - 2026-12-10
 
 ### 新增
