@@ -581,4 +581,5 @@ PROCURING → PROCURE_FAILED (采购失败)
 - 修复：`overrides.tar` 由 `8.0.2` 改为 `8.2.3`（当前最新修复版，同一大版本内仅 patch/minor 变更），`pnpm install --lockfile-only` 刷新 `pnpm-lock.yaml`，锁文件解析为 `tar@8.2.3`。
 - 验证：`pnpm audit --prod --audit-level=high --registry=https://registry.npmjs.org` 退出码 0（34 条漏洞，未豁免 high 为 0）；`pnpm lint` 0 error（157 条既有 warning）、`pnpm typecheck` 通过、`pnpm test` 67/67 通过、`pnpm build` 成功（`Build complete!`，总产物体积 27.5 MB）。
 - 环境说明：本地沙箱拦截 pnpm 安装期的文件删除，`node_modules` 无法整体重建；改用 `--config.verify-deps-before-run=false` 运行脚本，并把已下载的 `.pnpm/tar@8.2.3` 补入 `node_modules/tar` 后完成 lint / typecheck / test / build，实际一致性以 CI 的 `pnpm install --frozen-lockfile` 为准。
-- 文档同步：`CHANGELOG.md` [Unreleased]·修复·CI、本文档。
+- 规则固化（§28 双问）：**稳定复现**（同一 lockfile 下 audit 必然失败，CI 日志逐条可复现，不存在偶发成分）；同形态 2 次（2026-12-25 `node-forge` 1.4.1、2026-12-30 `tar` 8.0.2）满足归纳门槛 → 补 `docs/DEV-RULES.md` §13.4 第 2 条细则「`overrides` / 版本钉死必须跟上 advisory 修复版本」，同步 `docs/DEV-RULES-INDEX.md` 映射（「portal-web 前端修改」补 §13.4）与变更记录。
+- 文档同步：`CHANGELOG.md` [Unreleased]·修复·CI、`docs/DEV-RULES.md` §13.4、`docs/DEV-RULES-INDEX.md`、本文档。

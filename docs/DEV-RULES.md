@@ -661,6 +661,8 @@ podman exec forge-postgres psql -U postgres -d forge -c "SELECT count(*) FROM di
 
 1. 密钥、Token、密码严禁入库（gitleaks 会扫描历史提交）
 2. 新增依赖必须通过对应 audit（pip-audit / pnpm audit）；发现漏洞先升级修复，禁止绕过或忽略
+   - **`overrides` / 版本钉死必须跟上 advisory 修复版本（2026-12-30）**：`portal-web/pnpm-workspace.yaml` 的 `overrides`、`admin` 与后端锁定版本被 audit 判红时，按 advisory 的 `Patched versions` 直接升到该大版本内最新修复版，并在同一次提交里刷新锁文件；有修复版本的漏洞禁止用 `auditConfig.ignoreGhsas` 顶替
+   - 同形态已发生 2 次：2026-12-25 `node-forge` 1.4.1（GHSA-q5xr-2c22-5qfr / GHSA-9qhm-wq3j-j774）、2026-12-30 `tar` 8.0.2（GHSA-q6pp-gp3x-fc7h / GHSA-qxp6-2fh7-hvwj）——两次都是 override 钉在受影响区间、上游已发修复版而仓库未跟进，代价是多一轮红色 dev CI
 3. 镜像存在 CRITICAL/HIGH 可修复漏洞时不得发布部署
 
 **反例**：2026-08-18 之前 admin 无 CI job、backend/portal-web 无本地 hooks、DEV-RULES 无质量章节，质量全靠人工自觉；本次已全部收敛为自动化门槛（见 fix/docs-cleanup 分支）。
