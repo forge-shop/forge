@@ -3,7 +3,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -16,8 +16,10 @@ router = APIRouter()
 
 
 class RoleCreate(BaseModel):
-    name: str
-    display_name: str
+    # 与 roles.name 的 VARCHAR(50) 对齐：超长在请求校验阶段返回 422，
+    # 不再落到数据库层触发 StringDataRightTruncationError（TM-18）。
+    name: str = Field(min_length=1, max_length=50)
+    display_name: str = Field(min_length=1, max_length=100)
     description: str | None = None
     permission_ids: list[str] = []
 

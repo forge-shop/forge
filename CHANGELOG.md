@@ -95,6 +95,13 @@
 
 ### 修复
 
+**角色名校验与列宽对齐（TM-18）**
+- `admin_users.role` 列由 `VARCHAR(20)` 放宽到 `VARCHAR(64)`（migration `0060_widen_admin_users_role`）：`assign_roles` 会把首个角色名回写该列，原列宽小于 `roles.name` 的 `VARCHAR(50)`，角色名 21~50 字符分配给管理员时触发 `StringDataRightTruncationError: value too long for type character varying(20)` 返回 500；`downgrade` 用 `left(role, 20)` 收窄，库内已有长值时也可安全降级
+- `api/admin/v1/admin_roles.py` 的 `RoleCreate` 增加 `Field(min_length=1, max_length=50)`（`name`）与 `Field(min_length=1, max_length=100)`（`display_name`），与 `roles` 表列宽对齐，超长在请求校验阶段返回 422
+- `ORMModel.ORMAdminUser.role` 列声明由 `String(20)` 改为 `String(64)`，与 migration 保持一致
+- 新增单测 `backend/tests/unit/api/test_admin_roles.py::TestRoleCreateNameLength`（5 例：51 字符 422、50 字符通过、`display_name` 超长 422、空名 422、ORM 列宽覆盖 `roles.name`）
+- 端到端验证：24 字符角色创建 → 分配给管理员 → 立即读，连续 5 轮共 12 项断言全部通过；同一事务内把列改回 `varchar(20)` 再写 24 字符必然报 `value too long`，判定稳定复现
+
 **写后读一致性（TM-17，PR #141）**
 - `api/admin/v1` 六个文件的 17 个写端点在返回响应前显式 `await db.commit()`：`admin_roles`（create/update/delete）、`admin_users`（create/update/assign_roles/delete）、`auth.login`、`orders`（archive/unarchive/archive_order）、`returns`（archive/unarchive/archive_return）、`shipments`（archive/unarchive/archive_shipment）；顺序统一为「先取 `payload` → `await db.commit()` → `return payload`」，避免 `expire_on_commit` 后读 ORM 属性触发懒加载
 - 横向审计覆盖 `api/` 下全部 139 个写端点：`api/v1` 全域已合规；`admin/v1/ai_config.py`、`admin/v1/supplier_sources.py`、`api/v1/ai.py` 由 service 层提交（`_save_store()` / `supplier_source_service` / `ai_chat_service`），端点内不重复 `commit()`
