@@ -39,6 +39,13 @@
 - 返回条目与 AI 对话推荐的 `recommendations` 同构：`product_id` / `product_name` / `confidence` / `reason` 为前端契约字段，`id` / `name` / `price` / `image` / `slug` 为兼容旧字段
 - 新增单测 `backend/tests/unit/application/test_pet_recommendations.py`（18 例：上架过滤、物种隔离、中英过敏别名排除、仅标签声明过敏原的排除、`limit` 边界、空目录 / `None` 退化、返回字段契约、纯函数展开）
 
+**多语言 SEO：hreflang 备用链接（TM-13）**
+- 新增 `portal-web/app/utils/localeAlternates.ts`：纯函数 `normalizeLocaleCodes()` / `toAbsoluteUrl()` / `buildLocaleAlternates()`，按站点**生效**语言裁出 `<link rel="alternate" hreflang>` 列表，默认语言追加 `x-default`；单语站点不输出、同 URL 去重、语言路径缺失时跳过
+- 新增 `portal-web/app/composables/useLocaleAlternates.ts`：组合 `useSiteProfile().activeLocales`（`site_profiles.config.i18n` 派生）+ `useSwitchLocalePath()`（带语言前缀的当前页路径）+ `useRequestURL().origin`（网关透传 `Host` / `X-Forwarded-Proto`）；`/admin` 前缀不输出
+- `portal-web/app/app.vue` 以 getter 形式 `useHead` 注入 alternates，与 `htmlAttrs` 同一模式，切换语言或跳转页面自动重算
+- 未采用 `useLocaleHead`：该 helper 按构建期 5 语全集输出，无法感知运行期生效语言，会把被 `portal-web/app/middleware/locale-guard.global.ts` 302 拦截的前缀写进 hreflang（软 404 / 重复内容）
+- 新增单测 `portal-web/tests/utils/localeAlternates.test.ts`（13 例：语言码归一化、绝对 URL 拼接、单语不输出、生效语言裁剪、路径缺失跳过、`x-default` 归属、URL 去重、`origin` 缺失兜底）
+
 ### 变更
 
 **Admin 按钮级权限码覆盖（TM-10）**

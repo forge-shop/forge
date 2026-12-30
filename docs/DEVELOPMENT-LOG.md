@@ -610,3 +610,15 @@ PROCURING → PROCURE_FAILED (采购失败)
 - 规则归纳（§28 第 2 问）：满足五门槛（同类形态在第 2 次出现——TM-17 复测已登记；缺口是「跨表回写的宽度兼容检查」无流程约束；修复动作可枚举；可写触发条件+正确做法+禁止事项；可挂靠 §13.5），新增 `docs/DEV-RULES.md` §13.5.7「ORM 列宽与请求模型长度约束对齐（强制）」并同步 `docs/DEV-RULES-INDEX.md` 映射与变更记录。
 - 数据清理：测试用 `tm18role*` / `tm18u*` 全部清理，库内恢复 4 个系统角色、2 个既有管理员；对照实验只在事务内做 DDL 并 `ROLLBACK`，未改真实列宽。
 - 文档同步：`CHANGELOG.md` [Unreleased]·修复、`docs/TODO-MASTER.md`（TM-18 关闭）、`docs/DEV-RULES.md` §13.5.7、`docs/DEV-RULES-INDEX.md`。
+
+## 2026-12-30 多语言 hreflang 备用链接（TM-13）
+
+- 分支：`feat-portal-hreflang`，从 `dev` 基线 `1ee1b85`（PR #143 合并提交）拉出；开工前按 §1.1 处理遗留分支：`docs/tm16-doc-sync` 的独有提交 `43cc06b` 与 PR #134 的 `10711c7` 差异为 1478+/1478-（纯 CRLF/LF 翻转，内容等价），判定已被 PR #134 取代后删除；`main` 为长期分支保留。
+- 前置核实：`site_profiles.config.i18n` = `enabled=true` / `defaultLocale=en` / `locales=["en","zh","ar","de","fr"]`，内容表五语各 11 行已于 2026-11-07 补齐，`docs/I18N-CONTENT-BACKLOG.md` §3 原来「内容补齐前不声明 ar/de/fr」的前提已消失。
+- 实现：新增 `portal-web/app/utils/localeAlternates.ts`（纯函数：语言归一化、绝对 URL 拼接、按生效语言裁剪、`x-default` 归属、同 URL 去重、单语直接返回空）与 `portal-web/app/composables/useLocaleAlternates.ts`（`useSiteProfile().activeLocales` + `useSwitchLocalePath()` + `useRequestURL().origin`，`/admin` 前缀排除）；`portal-web/app/app.vue` 增加 getter 形式 `useHead` 注入 `link`，与既有 `htmlAttrs` 同模式。
+- 未采用 `useLocaleHead`：该 helper 按构建期 5 语全集输出，无法感知运行期生效语言，被 `middleware/locale-guard.global.ts` 302 拦截的前缀会写进 hreflang（软 404 / 重复内容），故自建裁剪。
+- 类型坑（两处首轮 typecheck 失败）：① `LocaleAlternateLink` 用 `interface` 声明时缺 unhead `ResolvableLink` 的 `data-*` 模板索引签名，`useHead({ link })` 报 TS2345；改用 `type` 别名获得隐式索引签名后通过。② `useSwitchLocalePath()` 的参数被 vue-i18n 收窄成已注册语言码联合，传 `string` 报 TS2345；用 `Parameters<typeof switchLocalePath>[0]` 断言，运行期码由后端配置决定、由纯函数归一化兜底。
+- 质量门禁：`node node_modules/vitest/vitest.mjs run` 单测 13/13 通过；`nuxt typecheck` 退出码 0；`eslint` 针对 4 个改动文件退出码 0。注：`pnpm` 11 的 `verifyDepsBeforeRun` 在 `runDepsStatusCheck` 阶段报 `ERR_PNPM_SYMLINK_FAILED [symlinkAllModules] Maximum call stack size exceeded`，改为直接调本地 `node_modules` 二进制绕过，未改依赖。
+- 部署与验证（§3.1：`.ts` / `.vue` 源码改动无需重建镜像）：`podman-compose --project-name docker -f .../docker-compose.yml up -d --no-deps portal-web` 启动容器（源码目录已挂载），等待 Nuxt dev 就绪后 `curl` 抓 SSR HTML：`/en` 与 `/zh/products` 各输出 6 条 alternate（`en`/`zh`/`ar`/`de`/`fr` + `x-default`，内页前缀正确替换）；带 `Host: shop.example.com` + `X-Forwarded-Proto: https` 时输出 `https://shop.example.com/<lang>/...`，证明网关透传链路下域名正确；`/en/admin` 返回 302 到登录页且无 hreflang 输出。
+- 验证边界（如实记录）：单语模式（`i18n.enabled=false`）未做 DB 级端到端，只用单测覆盖——避免为验证临时改动本地 `site_profiles` 生产型配置；客户端切换语言后 head 是否实时更新同样只做静态判断（computed 依赖 `activeLocales` 与 `route.path`），未做浏览器实测。
+- 文档同步：`CHANGELOG.md` [Unreleased]·新增、`docs/TODO-MASTER.md`（TM-13 状态）、`docs/I18N-CONTENT-BACKLOG.md`（头部 + §3）、本文档。
