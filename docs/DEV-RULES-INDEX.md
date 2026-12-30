@@ -27,7 +27,7 @@
 
 | 任务类型 | 追加必读章节 | 说明 |
 |----------|--------------|------|
-| 后端 API / 服务代码修改 | §10、§11、§13.5、§14、§15、§24、§29 | 重建后必须端到端验证；提交前 hook 同参三连；涉 DB 走 migration 流程；接口 404 先做分支·镜像·DB 三方对齐；**写端点必须在返回响应前显式 `await db.commit()`，并做写后读 5 轮实测（§29）** |
+| 后端 API / 服务代码修改 | §10、§11、§13.5、§14、§15、§24、§29 | 重建后必须端到端验证；提交前 hook 同参三连；涉 DB 走 migration 流程；接口 404 先做分支·镜像·DB 三方对齐；**写端点必须在返回响应前显式 `await db.commit()`，并做写后读 5 轮实测（§29）；走 repo 的归档类批量端点同样在端点内提交** |
 | Admin 前端修改（admin/） | §2、§3.2、§8、§10、§11、§13.1、§18、§20、§22 | Admin 无 HMR 必须 `build --no-cache`；请求层/冻结/拖拽插槽专项规范 |
 | portal-web 前端修改 | §2、§3.1、§8、§11、§13.1、§13.1.1、§13.4 | 类型检查以容器内 vue-tsc 为准；HMR 覆盖范围判断；**依赖 override 必须跟上 advisory 修复版本（§13.4）** |
 | 数据库变更 / migration | §14.1、§14.2、§15 | 容器内执行 alembic、变更前备份、失败回滚 |
@@ -64,4 +64,5 @@
 | 2026-12-29 | 新增 §25.6「脚本写入仓库文件时的字节换行纪律」：固化 TM-16 PR #134 复盘结论——GitHub API 直传工作区 CRLF 字节导致仓库内文档整文件翻转成 CRLF，判定稳定复现；规则含上传前统一转 LF、优先复用 LF 模板、批量场景基准抽检、写后回读验证＋反例；映射「合并 dev / 发布 / 打 tag」补充 §25.6，同步更新至红线保底清单与变更记录表头说明 |
 | 2026-12-29 | 新增 §6.2「AIGC 水印门禁：CI 强制拦截 + 本地钩子」：§6.1 自 2026-09-04 起仅为人工纪律，导致 `docs/TODO-MASTER.md`、`docs/i18n-content/review-checklist.md` 头部 AIGC YAML 块与 `PLAN-AFTERSALES-LOGISTICS.md`、`PLAN-DUAL-FULFILLMENT.md` 文末 AI 注脚回流，判定稳定复现；落地 `scripts/check-aigc.py` 单一入口、CI `aigc-guard` job（无条件运行并列入 `build-images` needs）、`pre-commit.mjs` 前置拦截（须早于"仅文档跳过"判断）、`is_ai_generated` 业务字段豁免判据、违规处置与禁止事项＋反例；映射「文档 / 规则更新」补充 §6.2 |
 | 2026-12-29 | 新增 §29「写事务提交时机：写后读一致性」：固化 TM-09 端到端验证复盘结论——`POST /pets/` 返回 201 后立即请求详情/推荐，同条件 5 轮中 3 轮 404，而 DB 内记录与 `owner_id` 均正常；根因是仓储层只 `flush()`，`commit()` 由 `get_db` 依赖在响应发送之后执行，客户端读到未提交状态。同形态此前已在 auth 域出现一次（`GET /auth/me` 偶发 404 `USER_NOT_FOUND`），按 §28 门槛（相同形态 ≥2 次）固化。规则含「先取 payload → `await db.commit()` → 再 return」三步顺序（禁止 commit 后再读 ORM 属性触发懒加载）、写后读连续 5 轮实测口径、create/update/delete 三类写操作覆盖与横向巡检；映射「后端 API / 服务代码修改」「Bug 排查 / 故障定位」补充 §29；新增 `docs/TODO-MASTER.md` TM-17 跟踪其余域审计 |
+| 2026-12-30 | 补 §29.2 第 4 条并新增第 5、6 条细则（TM-17 / PR #141 横向审计）：① 横向巡检完成全量 139 个写端点，`api/v1` 全域与 `api/admin/v1` 17 个端点对齐，`ai_config` / `supplier_sources` / `v1/ai` 由 service 层提交、端点不重复 `commit()`；② 新增「走 repo 的批量操作同样适用」——归档类端点 repo 内只 `execute()` / `flush()`，`commit()` 必须在端点内 `return` 之前；③ 新增「审计方法」——AST 扫描全部写端点判定 `commit` 是否存在，未命中的再按调用链分三类，禁止凭印象巡检。实测对照：修复前 roles CRUD 各 0/5、订单/运单归档 3/5、取消归档 1/5，修复后 13 个用例 65/65；同时登记 `docs/TODO-MASTER.md` TM-18（角色名超长导致分配角色 500）。映射「后端 API / 服务代码修改」补 repo 提交口径 |
 | 2026-12-30 | 补 §13.4 安全红线第 2 条细则「`overrides` / 版本钉死必须跟上 advisory 修复版本」：固化同日 dev CI `test-frontend` 依赖审计失败复盘——`portal-web/pnpm-workspace.yaml` 把 `tar` 钉在 `8.0.2`，而 GHSA-q6pp-gp3x-fc7h（修复 `>=8.1.4`）与 GHSA-qxp6-2fh7-hvwj（修复 `>=8.1.5`）影响 `>=8.0.0 <=8.1.4`，判定稳定复现；同形态 2026-12-25 `node-forge` 1.4.1 为第 1 次，满足 §28「相同形态 ≥2 次」归纳门槛。规则要求按 advisory `Patched versions` 升到该大版本内最新修复版、同次提交刷新锁文件、有修复版本的漏洞禁止用 `auditConfig.ignoreGhsas` 顶替；映射「portal-web 前端修改」补充 §13.4 |

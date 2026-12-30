@@ -106,7 +106,10 @@ async def create_admin_user(
             select(ORMAdminUser).where(ORMAdminUser.id == admin_user.id).options(selectinload(ORMAdminUser.roles))
         )
     ).scalar_one()
-    return _admin_dict(fresh)
+    payload = _admin_dict(fresh)
+    # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会读不到新值（§29）。
+    await db.commit()
+    return payload
 
 
 @router.put("/{user_id}")
@@ -142,7 +145,10 @@ async def update_admin_user(
     if body.password:
         user.password_hash = pwd_context.hash(body.password)
     await db.flush()
-    return _admin_dict(user)
+    payload = _admin_dict(user)
+    # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会读不到新值（§29）。
+    await db.commit()
+    return payload
 
 
 @router.put("/{user_id}/roles")
@@ -164,7 +170,10 @@ async def assign_roles(
     user.roles = roles
     user.role = roles[0].name if roles else "user"  # type: ignore[assignment]
     await db.flush()
-    return _admin_dict(user)
+    payload = _admin_dict(user)
+    # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会读不到新值（§29）。
+    await db.commit()
+    return payload
 
 
 @router.delete("/{user_id}")
@@ -193,4 +202,6 @@ async def delete_admin_user(
         )
     await db.delete(user)
     await db.flush()
+    # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会读不到新值（§29）。
+    await db.commit()
     return {"ok": True}
