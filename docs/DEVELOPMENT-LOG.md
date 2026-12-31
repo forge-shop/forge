@@ -639,3 +639,18 @@ PROCURING → PROCURE_FAILED (采购失败)
 - 验证：`pnpm audit --prod --audit-level=high --registry=https://registry.npmjs.org` 由 `exit 1` → `exit 0`，剩余 `4 low | 26 moderate | 4 high (4 ignored) | 2 critical (2 ignored)`，未豁免项为零；`nuxt prepare` 成功、`nuxt typecheck` 退出码 0。
 - 环境插曲（如实记录）：`portal-web/node_modules` 在执行 `--lockfile-only` 后消失，按 `pnpm install`（官方 registry + 代理）重装恢复；本机 `vitest run` 因执行环境反复回收 `node_modules/.vite-temp` 临时文件而中断，未取得本机单测结论，单测与 lint 以 CI `test-frontend` 为准。
 - 文档同步：`CHANGELOG.md` [Unreleased]·修复、本文档。
+- 合并：PR #146 已合并 dev（merge commit `8f4ee73`），合并前 `mergeable=MERGEABLE` / `mergeStateStatus=CLEAN`，PR CI `test-frontend` pass 40s；合并后 dev push CI（run `52988691848`）全绿：`changes` / `security-scan` / `test-backend` / `test-admin` / `test-frontend` / `aigc-guard` 均 success，`build-images` / `deploy-na` / `deploy-eu` skipped。
+
+## 2026-12-31 认证缓存：管理员身份与角色权限 TTL 缓存（TM-11）
+
+- 分支：`feat-tm11-role-cache`，基线 `dev` = `8f4ee73`（PR #146 合并提交）；未在 `dev` 上直接改动。
+- 痛点：`get_current_admin` 每个请求解码 JWT 后查 `admin_users`（`selectinload(roles)`），`require_permission` 随后再查 `roles` + `permissions`，管理端列表 / 详情这类高频只读接口被同样的身份与权限查询反复打到数据库。
+- 实现：新增 `backend/src/forge/main/auth_cache.py`——极简 `_TTLCache`（`time.monotonic` 时钟，系统时间回拨不会让条目永不失效），两类键：`admin:` + 邮箱小写归一、`roles:` + 角色名去空去重排序；`config.py` 新增 `auth_cache_ttl_seconds`（`AUTH_CACHE_TTL_SECONDS`，默认 300，`0` 视为关闭缓存）。
+- 安全不变量（写进模块 docstring）：① 只缓存「已确认存在且启用」的管理员身份，否定结果不入缓存；`get_current_admin` 查库发现 `admin is None or not admin.is_active` 时先 `forget_admin_identity(email)` 再 401，杜绝停用后 TTL 窗口放行；② 所有身份 / 权限写路径必须显式失效——`update_admin_user` / `assign_roles` / `delete_admin_user` 在 `await db.commit()` 后作废该管理员身份缓存，`create_role` / `update_role` / `delete_role` 提交后清空角色权限缓存（角色组合不可枚举，整类清空）；TTL 仅作兜底；③ `role_permission_codes` 对 `super_admin`（`{"*"}`）与空角色集合仍短路，不查库不写缓存。
+- 缓存读写均深拷贝：首轮单测暴露浅拷贝缺陷——`claims["roles"]` 是列表，`dict(claims)` 仍与缓存条目共享同一 list，调用方 `append` 会污染缓存本体（`test_admin_identity_is_case_insensitive_and_copied` 断言失败）；改为 `copy.deepcopy` 后通过。
+- 测试隔离：`backend/tests/rbac/conftest.py` 的 client 工厂在创建时 `clear_all()`（相当于「刚发生过一次写操作」的新快照）。否则进程内全局缓存会让 `test_role_change_takes_effect_immediately` / `test_role_downgrade_takes_effect_immediately` 沿用上一个快照的身份与权限码，并使 `FakeSession` 的预设查询序列错位，`support -> products:view` 由预期 403 退化为 500。该 conftest 原写明「保留生产链路上的真实实现、以数据库角色为准」，缓存引入后由写端点显式失效承担同一职责。
+- 验证（容器内真实依赖，同步 `src/` 与 `tests/` 后执行）：`pytest tests/unit/main/test_auth_cache.py -q` → 10 passed；全量 `pytest tests/ -q` → `717 passed, 1 skipped`（基线 707 + 新增 10）；`ruff check src/` → All checks passed；`ruff format --check src/` → 111 files already formatted；`AUTH_CACHE_TTL_SECONDS=0` 对照跑 `tests/rbac/test_permission_enforcement.py` → 171 passed，证明该文件失败项确由缓存引入而非环境差异。
+- mypy 说明（如实记录）：容器内 `sqlalchemy` 为 2.1.10（`uv.lock` 锁 2.0.52），`sqlalchemy.ext.mypy.plugin` 缺失导致 `mypy .` 无法加载插件，本地未取得全量类型检查结论；改用最小配置单查新增文件 `mypy --config-file /tmp/mypy.ini --ignore-missing-imports src/forge/main/auth_cache.py` → Success，全量 `mypy .` 以 PR CI `test-backend` 为准。
+- 真实链路端到端（后端 8002 直连，引导账号 `admin@forge.dev` 登录取超管 token，测试账号用后即删）：① 新建 operator 测试账号 → 登录 → `GET /api/admin/v1/products` 200，重复请求 200/200（缓存不破坏功能）；② 超管 `PUT /admin-users/{id}/roles` 改为 support → 同 token 立即 403；③ 超管 `PUT /admin-users/{id}` 停用 → 同 token 请求 `dashboard` 立即 401；④ support 角色先请求 `products` 403（预热角色权限缓存）→ 超管 `PUT /roles/{id}` 追加 `products:view` → 同 token 立即 200，还原权限后立即 403，且还原后 support 权限集合与原始快照精确一致（5 vs 5），测试账号已删除。
+- 已知边界：后端多 worker 时进程内失效不同步，需换 Redis 或事件广播（模块 docstring 已标注）；绕过端点直接改库最长滞后一个 TTL，可用 `AUTH_CACHE_TTL_SECONDS=0` 即时关闭缓存排障。
+- 文档同步：`CHANGELOG.md` [Unreleased]·变更、`docs/TODO-MASTER.md`（TM-11 状态与证据）、`docs/AUTH-SECURITY-TODO.md` §P2-5（落地记录）、本文档（含 PR #146 merge commit 回填）。

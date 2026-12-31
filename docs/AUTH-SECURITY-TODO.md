@@ -123,6 +123,8 @@
 
 **2026-12-19 证据**：仅 `backend/src/forge/main/config.py:53` 的 `lru_cache`，无角色查询 TTL 缓存。
 
+**2026-12-31 已落地（TM-11，分支 `feat-tm11-role-cache`，待合并）**：新增 `backend/src/forge/main/auth_cache.py`，进程内 TTL 缓存（`time.monotonic` 时钟）覆盖两类查询——`get_current_admin` 的管理员身份（含 `roles` 关联）与 `role_permission_codes` 的「角色集合 → 权限码」映射。安全约束：只缓存「已确认存在且启用」的身份，账号不存在 / 已停用不入缓存且查库时即时作废，因此停用后不会存在 TTL 放行窗口；`update_admin_user` / `assign_roles` / `delete_admin_user` 提交后作废该管理员身份缓存，`create_role` / `update_role` / `delete_role` 提交后清空角色权限缓存，TTL（`AUTH_CACHE_TTL_SECONDS`，默认 300，`0` 关闭）仅作兜底。`super_admin` 通配与空角色集合仍短路、不查库不写缓存。实测：改角色后同 token 立即 403、停用后同 token 立即 401、角色加权限后同 token 立即生效、还原后立即失效。
+
 ### 6. C 端角色路由守卫
 
 C 端当前只需登录态，无按角色区分页面的需求；未来若出现，再在 `middleware/auth.ts` 按 `store.user.role` 判定。
