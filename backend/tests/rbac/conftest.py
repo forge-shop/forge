@@ -19,6 +19,7 @@ from rbac_support import FakeSession, bearer, make_token, session_for
 # 提前导入 admin 聚合路由：application.py 用 try/except ImportError 静默跳过 admin
 # 路由注册，若此处导入失败必须立即暴露，否则整批用例会退化成 404 而非预期状态码。
 import forge.api.admin.v1.router as admin_router_module  # noqa: E402
+from forge.main.auth_cache import clear_all
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -26,10 +27,7 @@ def _diagnose_admin_routes() -> None:
     from forge.main.application import app
 
     admin_paths = [path for path in app.openapi()["paths"] if path.startswith("/api/admin")]
-    print(
-        f"[rbac] admin runtime paths={len(admin_paths)} "
-        f"aggregated={len(admin_router_module.admin_router.routes)}"
-    )
+    print(f"[rbac] admin runtime paths={len(admin_paths)} aggregated={len(admin_router_module.admin_router.routes)}")
 
 
 @pytest.fixture
@@ -39,6 +37,12 @@ def api_client() -> Iterator[Callable[[FakeSession], TestClient]]:
     from forge.main.dependencies import get_db
 
     def _factory(session: FakeSession) -> TestClient:
+        # TM-11：认证缓存（管理员身份 + 角色权限码）是进程内全局状态。这里每个 client
+        # 代表一份新的数据库状态快照，等价于「刚刚发生过一次写操作」，所以创建时清空
+        # 缓存：既避免上一个用例/快照的身份与权限码泄漏进本次请求，也让「角色变更立即
+        # 生效」等用例仍然成立。生产链路由写端点的显式失效承担同一职责（见 auth_cache）。
+        clear_all()
+
         async def _override_get_db() -> Any:
             yield session
 

@@ -48,6 +48,15 @@
 
 ### 变更
 
+**认证缓存（TM-11）**
+- 新增 `backend/src/forge/main/auth_cache.py`：进程内 TTL 缓存（`time.monotonic` 时钟，避免系统时间回拨导致条目长期不过期），缓存两类数据——「已确认存在且启用」的管理员身份（`admin:` + 邮箱小写归一键）与「角色集合 → 权限码」映射（`roles:` + 角色名去空去重排序键）
+- 安全约束：只缓存肯定结果，账号不存在 / 已停用不入缓存；`get_current_admin` 查库后发现不存在或已停用时即时作废该键，避免停用后 TTL 窗口内继续放行
+- `backend/src/forge/main/config.py` 新增 `AUTH_CACHE_TTL_SECONDS`（默认 `300`，配 `0` 关闭缓存，便于排障对照）；后端当前为 uvicorn 单进程，进程内缓存足够，多 worker 需换共享存储或事件广播（已在模块 docstring 标注）
+- `get_current_admin` 命中缓存直接返回 claims，跳过 `admin_users`（含 `roles` 关联）查询；`role_permission_codes` 命中缓存跳过 `roles` + `permissions` 查询，`super_admin` 通配与空角色集合仍短路、不查库不写缓存
+- 写端点显式失效：`update_admin_user` / `assign_roles` / `delete_admin_user` 在 `await db.commit()` 后作废该管理员身份缓存；`create_role` / `update_role` / `delete_role` 提交后清空角色权限缓存；TTL 仅作兜底
+- 缓存读写均返回深拷贝（claims 内含 `roles` 列表、权限码为 `set`），调用方改动不会污染缓存本体
+- 新增单测 `backend/tests/unit/main/test_auth_cache.py` 10 例（TTL 关闭 / 过期 / 大小写归一 / 深拷贝隔离 / 按键失效 / 键归一 / 命中不查库 / 停用拒绝 / 通配与空角色短路）；`backend/tests/rbac/conftest.py` 的 client 工厂增加缓存清空，隔离进程内全局状态
+
 **Admin 按钮级权限码覆盖（TM-10）**
 - `admin/src/plugins/permission.ts` 重构为前端权限核心：新增 `PermissionCode` 类型、纯函数 `matchPermission()`（`'*'` 全通配 + 多码任一命中 + 空白码过滤）、组合式 `usePermission()`（返回 `{ permissions, ready, can }`），`vPermission` 指令支持字符串 / 数组绑定，`setupPermissionDirective()` 统一注册
 - 修复权限加载时序缺陷：原指令仅在 `mounted` 时读取 `userInfo.permissions`，登录后权限异步就绪时首帧会误隐藏或误显示受控按钮；改为「未加载先隐藏 + 权限就绪后重新求值」，`watch` 在 `permissionsLoaded` 变化时二次判定并在 `unmounted` 释放

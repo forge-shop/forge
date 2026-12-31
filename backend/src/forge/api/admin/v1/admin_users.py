@@ -11,6 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from forge.infrastructure.persistence.models import ORMAdminUser, ORMRole
 from forge.infrastructure.persistence.repositories.user_repo import SQLAlchemyAdminUserRepository
+from forge.main.auth_cache import forget_admin_identity
 from forge.main.dependencies import get_db
 from forge.main.rbac import require_permission
 
@@ -148,6 +149,9 @@ async def update_admin_user(
     payload = _admin_dict(user)
     # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会读不到新值（§29）。
     await db.commit()
+    # 身份缓存失效（TM-11）：停用 / 改角色 / 删除必须立即生效，不能等 TTL 兜底。
+    # str() 只为类型标注：ORM 属性声明为 Column[str]，运行期取到的是 str。
+    forget_admin_identity(str(user.email))
     return payload
 
 
@@ -173,6 +177,9 @@ async def assign_roles(
     payload = _admin_dict(user)
     # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会读不到新值（§29）。
     await db.commit()
+    # 身份缓存失效（TM-11）：停用 / 改角色 / 删除必须立即生效，不能等 TTL 兜底。
+    # str() 只为类型标注：ORM 属性声明为 Column[str]，运行期取到的是 str。
+    forget_admin_identity(str(user.email))
     return payload
 
 
@@ -204,4 +211,7 @@ async def delete_admin_user(
     await db.flush()
     # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会读不到新值（§29）。
     await db.commit()
+    # 身份缓存失效（TM-11）：停用 / 改角色 / 删除必须立即生效，不能等 TTL 兜底。
+    # str() 只为类型标注：ORM 属性声明为 Column[str]，运行期取到的是 str。
+    forget_admin_identity(str(user.email))
     return {"ok": True}

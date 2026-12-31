@@ -58,6 +58,12 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 30
     refresh_token_expire_days: int = 7
 
+    # 认证缓存（TM-11）：管理员身份与「角色 → 权限码」的进程内 TTL 缓存秒数。
+    # 0 表示关闭缓存（每个请求查库），用于排障对照。
+    # 注意：后端当前为 uvicorn 单进程（Dockerfile CMD 无 --workers），进程内失效即时生效；
+    # 若改为多 worker，需换共享缓存（Redis）或事件广播，否则各进程失效不同步。
+    auth_cache_ttl_seconds: int = 300
+
     # 认证 Cookie（TM-06）：浏览器只持有 httpOnly Cookie，前端 JS 不再读取令牌。
     # secure 留空表示按 app_env 推导（生产 HTTPS 强制 true），本地 HTTP 调试可显式置 false。
     auth_cookie_secure: bool | None = None

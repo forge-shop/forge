@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from forge.infrastructure.persistence.models import ORMRole
+from forge.main.auth_cache import get_role_permissions, remember_role_permissions
 from forge.main.dependencies import get_current_admin, get_db
 
 # 种子定义：角色 → 资源 → 允许的动作。
@@ -135,15 +136,23 @@ def seed_role_permissions(role: str) -> list[str]:
 
 
 async def role_permission_codes(db: AsyncSession, roles: list[str]) -> set[str]:
-    """查询角色集合拥有的权限码集合；super_admin 通配为 {"*"}。"""
+    """查询角色集合拥有的权限码集合；super_admin 通配为 {"*"}。
+
+    结果按角色集合做进程内 TTL 缓存（TM-11）：管理端每个受保护端点都会调用本函数，
+    而角色 → 权限码的映射只在角色管理写操作时变化，变化处会显式清空缓存。
+    """
     if "super_admin" in roles:
         return {"*"}
     if not roles:
         return set()
+    cached = get_role_permissions(roles)
+    if cached is not None:
+        return cached
     role_rows = (await db.execute(select(ORMRole).where(ORMRole.name.in_(roles)))).scalars().all()
     codes: set[str] = set()
     for role in role_rows:
         codes.update(p.code for p in role.permissions)  # type: ignore[misc]
+    remember_role_permissions(roles, codes)
     return codes
 
 
