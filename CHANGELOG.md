@@ -102,6 +102,12 @@
 
 ### 修复
 
+**依赖审计：`portal-web` 高危依赖升级（恢复 dev CI）**
+- `portal-web/pnpm-workspace.yaml` 的 overrides 由 `ws 8.23.0` → `8.23.4`、`js-yaml 4.3.2` → `4.3.3`，覆盖上游新发布的 4 条 `ws` high（`GHSA-rx28-c24h-x234` / `GHSA-w7p6-25gg-jppr` / `GHSA-8862-65x6-997w` / `GHSA-25qv-j4h4-x525`）与 1 条 `js-yaml` high（`GHSA-2xrw-5p2q-h55j`）；引入路径分别为 `nuxt>@nuxt/devtools>ws` 与 `nuxt>@nuxt/vite-builder>vite-plugin-checker>eslint>@eslint/eslintrc>js-yaml`
+- 重新解析并更新 `portal-web/pnpm-lock.yaml`（`pnpm install --lockfile-only`，`lockfileVersion` 仍为 `9.0`）
+- 效果：`pnpm audit --prod --audit-level=high` 由 `exit 1`（5 条 high 未豁免）降为 `exit 0`（剩余 4 条 high / 2 条 critical 均命中既有 `auditConfig.ignoreGhsas`）
+- 背景：PR #144（TM-13）、PR #145 合并后 dev push CI 连续两次在 `test-frontend` 的 `Run dependency audit` 失败，同批次 `test-admin` / `test-backend` 均通过
+
 **角色名校验与列宽对齐（TM-18）**
 - `admin_users.role` 列由 `VARCHAR(20)` 放宽到 `VARCHAR(64)`（migration `0060_widen_admin_users_role`）：`assign_roles` 会把首个角色名回写该列，原列宽小于 `roles.name` 的 `VARCHAR(50)`，角色名 21~50 字符分配给管理员时触发 `StringDataRightTruncationError: value too long for type character varying(20)` 返回 500；`downgrade` 用 `left(role, 20)` 收窄，库内已有长值时也可安全降级
 - `api/admin/v1/admin_roles.py` 的 `RoleCreate` 增加 `Field(min_length=1, max_length=50)`（`name`）与 `Field(min_length=1, max_length=100)`（`display_name`），与 `roles` 表列宽对齐，超长在请求校验阶段返回 422
