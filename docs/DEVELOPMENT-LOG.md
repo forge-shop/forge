@@ -630,3 +630,12 @@ PROCURING → PROCURE_FAILED (采购失败)
 - 同类环境现象：`refs/remotes/origin` 与 `refs/heads/docs`（新建子目录）被执行环境反复移入回收站，导致 `HEAD` 一度无法解析；改用扁平分支名 `docs-tm13-merged-sync`，并以 `symbolic-ref HEAD refs/heads/dev` 复位后恢复。
 - dev push CI（run `52950468227`）：`test-frontend` 失败于 `pnpm audit --prod --audit-level=high`，命中上游新增 advisory——`ws`（路径 `nuxt>@nuxt/devtools>ws`，修复版 `>=8.23.4`）与 `js-yaml`（路径 `nuxt>@nuxt/vite-builder>vite-plugin-checker>eslint>@eslint/eslintrc>js-yaml`，修复版 `>=4.3.3`）；本机同命令 `exit=1`，判定为稳定复现，与 TM-13 代码无关，单独跟进。
 - 文档同步：`docs/TODO-MASTER.md`（TM-13 状态回填 merge commit、已核实完成表补记）、本文档。
+
+## 2026-12-31 portal-web 依赖审计高危修复（恢复 dev CI）
+
+- 触发：PR #144（merge `b97d8ab`）与 PR #145（merge `db74401`）合并后，dev push CI（run `52950468227` / `52953127069`）连续两次在 `test-frontend` 的 `Run dependency audit` 失败，`test-admin` / `test-backend` 均通过；本机同命令 `exit=1`，判定稳定复现，与业务代码无关。
+- 失败项：`pnpm audit --prod --audit-level=high` 命中上游新发布 advisory——`ws` 需 `>=8.23.4`（4 条 high，路径 `nuxt>@nuxt/devtools>ws`）、`js-yaml` 需 `>=4.3.3`（1 条 high，路径 `nuxt>@nuxt/vite-builder>vite-plugin-checker>eslint>@eslint/eslintrc>js-yaml`）；原 overrides 停在 `ws 8.23.0` / `js-yaml 4.3.2`，均为当时的修复版。
+- 修复：`portal-web/pnpm-workspace.yaml` overrides 提升为 `ws: 8.23.4`、`js-yaml: 4.3.3`（`js-yaml` 最新已到 5.6.2，为避免跨 major 破坏仍取 4.x 内的修复版）；`pnpm install --lockfile-only` 重解析，`pnpm-lock.yaml` 中生效版本确认为 `ws@8.23.4` / `js-yaml@4.3.3`，`lockfileVersion` 保持 `9.0`，文件仍为 LF 存储。
+- 验证：`pnpm audit --prod --audit-level=high --registry=https://registry.npmjs.org` 由 `exit 1` → `exit 0`，剩余 `4 low | 26 moderate | 4 high (4 ignored) | 2 critical (2 ignored)`，未豁免项为零；`nuxt prepare` 成功、`nuxt typecheck` 退出码 0。
+- 环境插曲（如实记录）：`portal-web/node_modules` 在执行 `--lockfile-only` 后消失，按 `pnpm install`（官方 registry + 代理）重装恢复；本机 `vitest run` 因执行环境反复回收 `node_modules/.vite-temp` 临时文件而中断，未取得本机单测结论，单测与 lint 以 CI `test-frontend` 为准。
+- 文档同步：`CHANGELOG.md` [Unreleased]·修复、本文档。
