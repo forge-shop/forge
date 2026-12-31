@@ -150,9 +150,7 @@ def test_forget_admin_identity_drops_entry() -> None:
 
 
 def test_role_permission_key_normalizes() -> None:
-    assert role_permission_key(["operator", "support"]) == role_permission_key(
-        ["support", "operator", "support"]
-    )
+    assert role_permission_key(["operator", "support"]) == role_permission_key(["support", "operator", "support"])
     assert role_permission_key(["operator", " "]) == role_permission_key(["operator"])
 
 

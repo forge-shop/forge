@@ -16,11 +16,10 @@ import pytest
 from fastapi.testclient import TestClient
 from rbac_support import FakeSession, bearer, make_token, session_for
 
-from forge.main.auth_cache import clear_all
-
 # 提前导入 admin 聚合路由：application.py 用 try/except ImportError 静默跳过 admin
 # 路由注册，若此处导入失败必须立即暴露，否则整批用例会退化成 404 而非预期状态码。
 import forge.api.admin.v1.router as admin_router_module  # noqa: E402
+from forge.main.auth_cache import clear_all
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -28,10 +27,7 @@ def _diagnose_admin_routes() -> None:
     from forge.main.application import app
 
     admin_paths = [path for path in app.openapi()["paths"] if path.startswith("/api/admin")]
-    print(
-        f"[rbac] admin runtime paths={len(admin_paths)} "
-        f"aggregated={len(admin_router_module.admin_router.routes)}"
-    )
+    print(f"[rbac] admin runtime paths={len(admin_paths)} aggregated={len(admin_router_module.admin_router.routes)}")
 
 
 @pytest.fixture
