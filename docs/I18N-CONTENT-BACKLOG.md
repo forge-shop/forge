@@ -1,8 +1,8 @@
 # 站点内容多语言补录待办（ar / de / fr）
 
-> 状态：**内容已全部录入（2026-12-19 核实）**，本清单转为历史记录；仅 §3 `hreflang` 决策项仍为有效待办。最后核对：2026-12-19。
+> 状态：**内容已全部录入（2026-12-19 核实）**；§3 `hreflang` 已于 2026-12-30 实现（TM-13），本清单转为历史记录。最后核对：2026-12-30。
 >
-> **2026-12-19 状态核实**：`podman exec forge-postgres psql -U postgres -d forge` 实测 `content` 表 `en/zh/ar/de/fr` **各 11 行（合计 55 行）**，`max(updated_at)=2026-11-07 16:37:32`，即 §2 的 33 条 ar/de/fr 内容已全部写库，不再走英文回退。原"待业务侧录入"结论已过期。`hreflang` 仍未实现：`portal-web` 源码无 `hreflang` 输出（仅 `node_modules` 命中）。
+> **2026-12-19 状态核实**：`podman exec forge-postgres psql -U postgres -d forge` 实测 `content` 表 `en/zh/ar/de/fr` **各 11 行（合计 55 行）**，`max(updated_at)=2026-11-07 16:37:32`，即 §2 的 33 条 ar/de/fr 内容已全部写库，不再走英文回退。原"待业务侧录入"结论已过期。`hreflang` 已于 2026-12-30 实现（见 §3）。
 
 ## 1. 现状事实（2026-11-06 核对）
 
@@ -54,7 +54,15 @@ GET /ar/__not-exist                   →  404，错误页 lang="ar" dir="rtl"
 
 ## 3. SEO 待决策项
 
-多语言页当前未产出 `hreflang` 备用链接。内容补齐前不建议声明 `ar/de/fr` 的 hreflang（会指向英文内容，属重复内容风险）；内容补齐后再按 §4 验证并加 `useLocaleHead` 的备用链接。
+**已实现（2026-12-30，TM-13）**：内容已于 2026-11-07 全量补齐（五语各 11 行），"hreflang 指向英文内容"的重复内容前提消失，现按站点**生效**语言产出备用链接：
+
+- `portal-web/app/utils/localeAlternates.ts`：纯函数 `normalizeLocaleCodes()` / `toAbsoluteUrl()` / `buildLocaleAlternates()`，按生效语言构造 `hreflang` 列表并追加 `x-default`（默认语言），单语站点不输出、同 URL 去重、语言路径缺失跳过
+- `portal-web/app/composables/useLocaleAlternates.ts`：组合 `useSiteProfile().activeLocales`（`site_profiles.config.i18n` 派生）+ `useSwitchLocalePath()`（带语言前缀的当前页路径）+ `useRequestURL().origin`（网关透传 `Host` / `X-Forwarded-Proto`），`/admin` 前缀不输出
+- `portal-web/app/app.vue`：以 getter 形式 `useHead` 注入，切换语言或跳转页面自动重算
+
+**实现与原方案的偏差（原因）**：未使用 `useLocaleHead`。该 helper 按构建期 5 语全集输出，无法感知 `site_profiles.config.i18n` 的运行期生效语言，会把被 `portal-web/app/middleware/locale-guard.global.ts` 302 拦截的前缀写进 hreflang，形成软 404 / 重复内容；因此改为自建 composable 按生效语言裁剪。
+
+**验证（2026-12-30）**：`/en`、`/zh/products` SSR 各输出 6 条（`en` / `zh` / `ar` / `de` / `fr` + `x-default`，内页前缀正确替换）；带 `Host: shop.example.com` + `X-Forwarded-Proto: https` 时输出 `https://shop.example.com/<lang>/...`；`/admin` 不输出（302 到登录页，源码层另有前缀排除）；单语（`i18n.enabled=false`）由单测 `portal-web/tests/utils/localeAlternates.test.ts` 覆盖为不输出，13 例全通过。
 
 ## 4. 补齐后的验证命令
 

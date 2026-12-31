@@ -22,12 +22,16 @@
 import { useToast } from './composables/useToast'
 import { useSiteProfile } from './composables/useSiteProfile'
 import { useDirection } from './composables/useDirection'
+import { useLocaleAlternates } from './composables/useLocaleAlternates'
 import { SEO_TITLE_SUFFIX } from './utils/seo'
 const { toasts } = useToast()
 const { profile } = useSiteProfile()
 
 // locale -> <html lang dir>：lang 取当前语言码，dir 取 locales 定义（ar=rtl，其余默认 ltr）
 const { htmlLangDir } = useDirection()
+
+// hreflang 备用链接：生效语言 × 当前页路径，随语言切换与路由跳转更新；单语站点不输出
+const { localeAlternates } = useLocaleAlternates()
 
 const faviconLink = computed(() => {
   const favicon = profile.value.brand?.favicon
@@ -50,5 +54,10 @@ useHead({
 useHead(() => ({
   // 语言与书写方向：lang 供 SEO/辅助阅读，dir 驱动 RTL（ar）与 LTR 布局
   htmlAttrs: { ...htmlLangDir.value },
+}))
+
+// hreflang 备用链接：同样用 getter 形式，语言集合或路由变化时重新求值
+useHead(() => ({
+  link: localeAlternates.value,
 }))
 </script>
