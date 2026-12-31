@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from forge.infrastructure.persistence.models import ORMPermission, ORMRole
+from forge.main.auth_cache import forget_all_role_permissions
 from forge.main.dependencies import get_db
 from forge.main.rbac import require_permission
 
@@ -120,6 +121,9 @@ async def create_role(
     payload = _role_dict(fresh)
     # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会查不到（§29）。
     await db.commit()
+    # 角色权限缓存失效（TM-11）：角色新增/改名/删除或权限配置变更后，
+    # 已缓存的「角色集合 → 权限码」映射立即作废，避免最长 TTL 内继续按旧权限放行。
+    forget_all_role_permissions()
     return payload
 
 
@@ -152,6 +156,9 @@ async def update_role(
     payload = _role_dict(role)
     # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会查不到（§29）。
     await db.commit()
+    # 角色权限缓存失效（TM-11）：角色新增/改名/删除或权限配置变更后，
+    # 已缓存的「角色集合 → 权限码」映射立即作废，避免最长 TTL 内继续按旧权限放行。
+    forget_all_role_permissions()
     return payload
 
 
@@ -173,4 +180,7 @@ async def delete_role(
     await db.flush()
     # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会查不到（§29）。
     await db.commit()
+    # 角色权限缓存失效（TM-11）：角色新增/改名/删除或权限配置变更后，
+    # 已缓存的「角色集合 → 权限码」映射立即作废，避免最长 TTL 内继续按旧权限放行。
+    forget_all_role_permissions()
     return {"ok": True}

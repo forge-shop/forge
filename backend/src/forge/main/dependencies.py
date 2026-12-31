@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.orm import selectinload
 
 from forge.infrastructure.persistence.models import ORMAdminUser
+from forge.main.auth_cache import forget_admin_identity, get_admin_identity, remember_admin_identity
 from forge.main.config import settings
 
 # 连接池配置：PostgreSQL 在 WSL/rootless Podman 下发生 crash recovery 时会断开服务端连接，
@@ -68,18 +69,28 @@ async def get_current_admin(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token") from None
 
     email = payload.get("sub", "")
+    # 命中缓存直接返回：缓存只保存「已确认存在且启用」的身份（TM-11），
+    # 停用 / 删除 / 改角色由写端点显式失效，不会靠 TTL 兜底才发现。
+    cached = get_admin_identity(email)
+    if cached is not None:
+        return cached
+
     admin = (
         await db.execute(
             select(ORMAdminUser).where(ORMAdminUser.email == email).options(selectinload(ORMAdminUser.roles))
         )
     ).scalar_one_or_none()
     if admin is None or not admin.is_active:
+        # 账号刚被停用/删除时可能命中上一次的缓存值，这里顺手作废，避免 TTL 窗口内继续放行。
+        forget_admin_identity(email)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="UNAUTHORIZED")
 
     roles = [r.name for r in admin.roles] or ([admin.role] if admin.role else [])
-    return {
+    claims = {
         "sub": admin.email,
         "user_id": str(admin.id),
         "role": roles[0] if roles else "",
         "roles": roles,
     }
+    remember_admin_identity(email, claims)
+    return claims
