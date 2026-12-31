@@ -622,3 +622,11 @@ PROCURING → PROCURE_FAILED (采购失败)
 - 部署与验证（§3.1：`.ts` / `.vue` 源码改动无需重建镜像）：`podman-compose --project-name docker -f .../docker-compose.yml up -d --no-deps portal-web` 启动容器（源码目录已挂载），等待 Nuxt dev 就绪后 `curl` 抓 SSR HTML：`/en` 与 `/zh/products` 各输出 6 条 alternate（`en`/`zh`/`ar`/`de`/`fr` + `x-default`，内页前缀正确替换）；带 `Host: shop.example.com` + `X-Forwarded-Proto: https` 时输出 `https://shop.example.com/<lang>/...`，证明网关透传链路下域名正确；`/en/admin` 返回 302 到登录页且无 hreflang 输出。
 - 验证边界（如实记录）：单语模式（`i18n.enabled=false`）未做 DB 级端到端，只用单测覆盖——避免为验证临时改动本地 `site_profiles` 生产型配置；客户端切换语言后 head 是否实时更新同样只做静态判断（computed 依赖 `activeLocales` 与 `route.path`），未做浏览器实测。
 - 文档同步：`CHANGELOG.md` [Unreleased]·新增、`docs/TODO-MASTER.md`（TM-13 状态）、`docs/I18N-CONTENT-BACKLOG.md`（头部 + §3）、本文档。
+
+## 2026-12-31 TM-13 合并 dev
+
+- 合并：`gh pr merge 144 --merge`，merge commit `b97d8ab`（PR #144，base `1ee1b85`）；合并前复核 `mergeable=MERGEABLE`、`mergeStateStatus=CLEAN`，PR CI 为 `test-frontend` pass 52s，`aigc-guard` / `changes` / `security-scan` pass。
+- 环境修复记录：合并后本机 `git checkout dev` 在前台调用中因超时被中断，工作区残留 122+ 文件为 `deleted`；确认无 git 进程且 `index.lock` 为 0 字节后按 §27.5 清理，改用脱离进程（detached `cmd /c`）执行 `restore --worktree --source=HEAD -- .` → `checkout -f dev` → `reset --hard b97d8ab`，最终本地 `dev` = 远端 `dev` = `b97d8ab`，工作区干净。
+- 同类环境现象：`refs/remotes/origin` 与 `refs/heads/docs`（新建子目录）被执行环境反复移入回收站，导致 `HEAD` 一度无法解析；改用扁平分支名 `docs-tm13-merged-sync`，并以 `symbolic-ref HEAD refs/heads/dev` 复位后恢复。
+- dev push CI（run `52950468227`）：`test-frontend` 失败于 `pnpm audit --prod --audit-level=high`，命中上游新增 advisory——`ws`（路径 `nuxt>@nuxt/devtools>ws`，修复版 `>=8.23.4`）与 `js-yaml`（路径 `nuxt>@nuxt/vite-builder>vite-plugin-checker>eslint>@eslint/eslintrc>js-yaml`，修复版 `>=4.3.3`）；本机同命令 `exit=1`，判定为稳定复现，与 TM-13 代码无关，单独跟进。
+- 文档同步：`docs/TODO-MASTER.md`（TM-13 状态回填 merge commit、已核实完成表补记）、本文档。
