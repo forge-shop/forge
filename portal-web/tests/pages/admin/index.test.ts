@@ -85,9 +85,11 @@ describe("Admin Dashboard Page", () => {
       },
     });
 
-    // Should contain year and week day
+    // Date label format: "YYYY年M月D日 星期X" — assert against the real runtime
+    // clock instead of a hard-coded year, otherwise this test breaks every New Year.
     const text = wrapper.text();
-    expect(text).toMatch(/2026年/);
+    expect(text).toMatch(/\d{4}年\d{1,2}月\d{1,2}日 星期[一二三四五六日]/);
+    expect(text).toContain(`${new Date().getFullYear()}年`);
   });
 
   it("renders 4 stat cards when stats loaded", async () => {
