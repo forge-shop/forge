@@ -129,6 +129,8 @@
 - 横向审计覆盖 `api/` 下全部 139 个写端点：`api/v1` 全域已合规；`admin/v1/ai_config.py`、`admin/v1/supplier_sources.py`、`api/v1/ai.py` 由 service 层提交（`_save_store()` / `supplier_source_service` / `ai_chat_service`），端点内不重复 `commit()`
 - 修复前实测：角色 create/update/delete 各 0/5 命中，订单/退货/运单归档 3/5、取消归档 1/5~3/5；修复后 13 个用例各 5 轮全部通过（65/65）
 - 顺带登记缺陷：`admin_users.role` 列 `varchar(20)`，而 `create_role` 未限制角色 `name` 长度，角色名超过 20 字符后分配给管理员账号会返回 500（`StringDataRightTruncationError`）而非 400，登记 `docs/TODO-MASTER.md` TM-18
+- 横向复核（2027-01-01，TM-17 复核）：AST 重扫 `backend/src/forge/api/` 全部 139 个写端点，117 个在端点内显式 `await db.commit()`；其余 22 个逐项归类为 service 层提交（`ai_config_service._save_store()` L414、`supplier_source_service` L198/L243、`ai_chat_service` L790/L831/L861/L902、`resources.register_external_url` L454、`site_config._upsert_active_config` L61）、纯只读（`payment_config.test_channel`、`resources.check-names` / `search-similar` / `forensics/verify`、`tax_config.preview_tax`）或无库写入（`site_config.upload-image` 仅对象存储），无未覆盖端点
+- 此前未实测域补测（真实链路后端 8002，每类连续 5 轮，写响应与读请求之间不插入其他请求）：C 端购物车 create / update / delete 15/15（`POST` 后立即读命中、`PUT` 后立即读见新数量、`DELETE 204` 后立即读不可见），admin 内容 create / patch / delete 15/15（`201` 后立即读命中、`PATCH` 后立即读见新标题、`DELETE 204` 后立即读 `404`），admin 外部资源登记 create / delete 10/10；测试账号与内容 / 资源记录用后即删，残留核对为 0
 
 **Admin 菜单权限（TM-08）**
 - `_filter_routes_by_roles` 浅拷贝路由节点后直接 `pop` 共享的 `meta["roles"]`，污染模块级 `AUTH_ROUTE_TREE`，后续请求按首个请求者的角色过滤，存在跨请求越权菜单泄露；改为复制 `meta` 到 `meta_copy` 后从副本移除
