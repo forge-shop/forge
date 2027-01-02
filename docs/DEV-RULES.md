@@ -1498,6 +1498,17 @@ Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
 6. **写操作后必须回读 ref（2026-12-25 补充）**：`git switch -c`、`git commit`、`git fetch` 退出码 0 **不等于** ref 已落盘。三者均实测出现"报告成功但目标 ref 未变/未生成"：`switch -c` 后 `rev-parse HEAD` 报 `ambiguous argument 'HEAD'`、`git status` 出现全量 `A`；`commit` 后 `git log -1` 仍为父提交；`fetch` 报 `a870e7e..881c441 dev -> origin/dev` 但 `rev-parse origin/dev` 仍旧值。判定：`refs/heads/**` 无 loose 文件、`packed-refs` 仍为旧 SHA、`.git` 下无 `*.lock`。处置：按第 2 条以无 BOM + LF 重写 loose ref 指向目标 SHA，`git pack-refs --all --prune` 固化，再 `rev-parse` 回读一致才继续下一步；禁止因此重复 `commit` 或重建分支。
 7. **ref 丢失后产生的孤儿提交必须用 `commit-tree` 重建父链（2026-12-25 补充）**：第 6 条形态下若紧接着做第二次 `commit`，Git 因当前分支无历史而把新提交写成 `commit (initial)`——即**无 parent 的根提交**，内容对但历史断裂，直接推送会把整段分支历史替换成单个根提交。判据：`git cat-file -p <sha>` 输出无 `parent` 行、reflog 出现 `0000000... <sha> commit (initial)`、`git rev-list --count <base>..HEAD` 与预期提交数不符。处置：①从 `.git/logs/HEAD` 与 reflog 定位真实提交 SHA；②用 `git commit-tree <孤儿提交 tree> -p <应属父 SHA> -m "<原提交信息>"` 生成新提交，**保留原 tree 不动**；③以无 BOM + LF 写回 `refs/heads/<branch>`；④回读 `git log --format='%h %p %s'` 确认父链为 `<base> → <fix> → <test>`，`git status` clean，`git rev-list --left-right --count <base>...HEAD` 与预期一致。**禁止**用 `git reset --hard`、`git rebase` 或重新 checkout 分支来"修历史"——在 ref 不可靠时这些命令会再次制造丢失。
 
+### 27.6 复发形态：`refs/heads` 子目录被外部清理导致带 `/` 的分支全部丢失（2027-01-03 补，强制）
+
+> **背景（2027-01-02~03，TM-12 提交期间）**：提交前 `git rev-parse HEAD` 正常返回 `1327dc1`，首次 `commit` 因 hook 缺 node 失败后重试，随即出现 `fatal: your current branch ... does not have any commits yet`、`HEAD` 解析为 unborn、`git status --porcelain` 把整仓文件显示为 `A `（index 完好，106 KB）。排查发现 `.git/refs/heads` 下**只剩顶层文件，`feature/`、`fix/`、`docs/`、`test/`、`backup/` 等子目录连同其中 13 个分支引用全部消失**，而 `.git/logs/refs/heads/**` 的 reflog 仍在；同时 `.git/AUTO_MERGE.lock`、`HEAD.lock`、`index.lock`、`packed-refs.lock` 反复以 0 字节重建。判定：本机存在工具侧自动清理行为，持续移除 `.git` 下的**子目录与 0 字节锁**，顶层文件不受影响。属稳定复现（同一次任务内 4 次重建后再次被删）。
+
+1. **判据（先判定再动手）**：`git rev-parse HEAD` 报 `ambiguous argument 'HEAD'` 或 `branch does not have any commits yet`，且 `.git/refs/heads` 下**没有子目录**、`.git/logs/refs/heads/**` 有内容、无 `git` 进程 → 判定为引用被外部清理，**不是**仓库损坏，**禁止** `fsck` 重写、`reset --hard`、重新 `checkout` 或重建分支。
+2. **恢复口径（reflog 为真值）**：遍历 `.git/logs/refs/heads/**`，取每个文件**最后一行**的 new-SHA，对缺失的 ref 执行 `git update-ref refs/heads/<name> <sha>`；恢复后回读 `git for-each-ref refs/heads` 与 `git rev-parse HEAD` 校验。`git status` 从"全量 `A `"恢复为仅真实改动，即为修复成功的判据。
+3. **分支命名规避（关键）**：本形态下含 `/` 的分支名必然不持久。**新建工作分支一律使用无斜杠名**（如 `tm12-shipping-providers`），推送时显式改写到远端规范名：`git push origin <local>:refs/heads/feature/<name>`；`-u` 写入 upstream 配置可能因 `.git/config.lock` 被清理而失败，失败不影响推送结果，以 `git ls-remote` 为准。
+4. **锁清理前置于每次 git 写操作**：`AUTO_MERGE.lock` / `HEAD.lock` / `index.lock` / `packed-refs.lock` 四类 0 字节锁必须在 `add` / `commit` / `push` 前统一清除（`attrib -r -h -s` 后 `del /f /q`），否则报 `Unable to create '.../.git/index.lock': File exists`。**注意**：`for` 循环内混用变量与重定向曾导致清除无效，务必单条执行并回显 `DEL_RC`。
+5. **hook 不可绕**：本形态诱因之一是 hook 缺 node（`node: command not found`）。处置是**在提交脚本内注入 fnm node 路径**（`C:\Users\<user>\AppData\Roaming\fnm\node-versions\v<ver>\installation`），**禁止** `--no-verify`。若 hook 内 `uv` 不可用而跳过 backend 门禁，必须在容器内独立执行 `ruff check` / `ruff format --check` / `mypy`，并在 PR 与回复中**显式披露**跳过原因与替代证据。
+6. **收尾必做**：提交与推送完成后，必须同时回读 `git log --oneline -3`、`git status --porcelain`（应为空）、`git ls-remote origin refs/heads/<branch>`（SHA 与本地一致）三件套；`dev` 未被移动也必须核对。
+
 ---
 
 ## 28. 故障复盘双问：偶发判定与规则归纳（强制）
