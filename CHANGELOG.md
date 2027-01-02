@@ -162,6 +162,14 @@
 - `backend/src/forge/api/v1/pets.py` 的 `create_pet` / `update_pet` / `delete_pet` 改为在返回响应前显式 `await db.commit()`（先取 `payload = xxx.to_dict()`、再提交、最后返回，规避 `expire_on_commit` 之后读 ORM 属性触发懒加载）：此前仓储层只 `flush()`，`commit()` 由 `get_db` 依赖在响应发送之后执行，导致 `POST /pets/` 返回 `201` 后立即请求 `GET /pets/{id}` 或 `GET /pets/{id}/recommendations` 在同条件 5 轮中有 3 轮返回 404，而数据库内记录已存在且 `owner_id` 与 token 用户一致
 - 修复后实测：创建宠物后立即读详情 / 推荐连续 5 轮 5/5 通过；`PATCH` 后立即读可见新值；`DELETE` 返回 `204` 后立即读为 `404`
 - 同形态此前在 auth 域出现过（`GET /auth/me` 偶发 404 `USER_NOT_FOUND`），按 §28 归纳门槛固化 `docs/DEV-RULES.md` §29「写事务提交时机：写后读一致性」并同步 `docs/DEV-RULES-INDEX.md` 映射；其余域写端点审计登记 `docs/TODO-MASTER.md` TM-17
+**构建链 domutils 高危整链升级（TM-15）**
+- 移除 `portal-web` 中零使用的 `@nuxt/image`：`NuxtImg` / `NuxtPicture` / `useImage()` / `$img` 在 113 个源文件中引用数均为 0，图片全部为原生 `<img>`（25 处），整条 `@nuxt/image > ipx@2.1.2 > svgo@3.3.5 > css-select@5` 链随之消失
+- `portal-web/pnpm-workspace.yaml` 新增 override `css-select@^6: 7.0.0`：`css-select@7` 依赖 `domutils ^4.0.2`，使构建链 `nuxt > cssnano > postcss-svgo@7.1.3 > svgo@4.1.0 > css-select` 的 `domutils` 由 `3.2.2` 提到 `4.1.2`；`css-select@7` 与 `domutils@4.x` 均为 ESM-only，`svgo@4.1.0` 同为 ESM 且自带 CJS 入口 `dist/svgo-node.cjs`，模块类型无冲突
+- 移除 `GHSA-42h4-gpjh-8xhf` / `GHSA-67qx-9g9r-35qr` 两条豁免与对应注释块，`auditConfig.ignoreGhsas` 由 7 条减少到 5 条
+- 重解后 lockfile 中 `domutils` 只剩 `4.1.2`、`css-select` 只剩 `7.0.0`、`svgo` 只剩 `4.1.0`，`ipx` 与 `@nuxt/image` 完全消失
+- 验证：剔除 domutils 豁免后 `pnpm audit --prod --audit-level=high` 仍 exit 0（`4 low | 22 moderate | 2 high (2 ignored) | 2 critical (2 ignored)`）；最小环境等价验证 `svgo@4.1.0 + css-select@7.0.0 + domutils@4.1.2 + domhandler@6.0.1` 的 `preset-default`、`inlineStyles`（走 css-select 选择器匹配 xast 节点）、`minifyStyles` 三项全部通过；`eslint nuxt.config.ts` exit 0
+- 环境限制（如实记录）：本机 `pnpm install` 报 `ERR_PNPM_SYMLINK_FAILED [symlinkAllModules] Maximum call stack size exceeded`，改 `--config.node-linker=hoisted` 会拉取全平台可选依赖（`lightningcss-linux-*` 等）且超时，本机 `nuxt build` 未完成；CI 中 `pnpm build` 仅在 `main` / `v*` 触发，本次以 PR 阶段 `test-frontend` 与合入后的构建作为最终验证
+
 
 ## [0.1.0] - 2026-12-10
 
