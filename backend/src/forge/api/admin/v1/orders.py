@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from forge.api.errors import APIError, ErrorCode
+from forge.application.services.shipping import service as shipping_service
 from forge.infrastructure.persistence.models import ORMOrder, ORMShipment, ORMSupplier
 from forge.infrastructure.persistence.repositories.order_repo import (
     SQLAlchemyCustomerOrderRepository,
@@ -41,6 +42,8 @@ class AdminShipPackage(BaseModel):
 
     carrier: str = Field(min_length=1, max_length=100)
     tracking_number: str = Field(min_length=1, max_length=500)
+    # 物流渠道：不传则按优先级链取首个可注册渠道（TM-12）
+    provider_code: str | None = Field(default=None, max_length=64)
     # 代发包裹可指定供应商（不传则回落 "MANUAL"）
     supplier_id: str | None = Field(default=None, max_length=255)
 
@@ -51,8 +54,14 @@ class AdminShipRequest(BaseModel):
     packages: list[AdminShipPackage] = Field(min_length=1, max_length=20)
 
 
-def _new_shipment(order: ORMOrder, pkg: AdminShipPackage) -> ORMShipment:
-    """为订单登记一个运单包裹（mock tracking url，后续接入真实物流商可替换）。"""
+def _new_shipment(
+    order: ORMOrder,
+    pkg: AdminShipPackage,
+    *,
+    provider_code: str | None = None,
+    tracking_url_template: str | None = None,
+) -> ORMShipment:
+    """为订单登记一个运单包裹：轨迹链接按渠道模板渲染，渠道记入 provider_code。"""
     # ORMShipment 时间列均为 DateTime(timezone=False)，须传 naive UTC
     now = datetime.now(UTC).replace(tzinfo=None)
     address = cast(dict[str, Any], order.shipping_address or {})
@@ -71,7 +80,9 @@ def _new_shipment(order: ORMOrder, pkg: AdminShipPackage) -> ORMShipment:
         supplier_id=(pkg.supplier_id or "").strip() or "MANUAL",
         tracking_number=pkg.tracking_number,
         carrier=pkg.carrier,
-        tracking_url=f"https://mock-track.example/{pkg.tracking_number}",
+        # 轨迹链接由物流渠道配置的模板渲染；未配置时为 None，不再返回伪造链接（TM-12）
+        tracking_url=shipping_service.render_tracking_url(tracking_url_template, pkg.tracking_number, pkg.carrier),
+        provider_code=(provider_code or "").strip().lower() or None,
         status="shipped",
         origin="CN Warehouse",
         destination=destination or "N/A",
@@ -496,8 +507,18 @@ async def ship_order(
         order = await SQLAlchemyCustomerOrderRepository.mark_shipped(
             db, order, tracking_number=payload.packages[0].tracking_number, carrier=payload.packages[0].carrier
         )
+    template = await shipping_service.default_tracking_url_template(db)
+    fallback = await shipping_service.pick_provider(db, "register")
+    default_code = str(fallback[0].code) if fallback else None
     for pkg in payload.packages:
-        db.add(_new_shipment(order, pkg))
+        db.add(
+            _new_shipment(
+                order,
+                pkg,
+                provider_code=pkg.provider_code or default_code,
+                tracking_url_template=template,
+            )
+        )
     await db.commit()
     await db.refresh(order, attribute_names=["items"])
     return _order_to_dict(order)

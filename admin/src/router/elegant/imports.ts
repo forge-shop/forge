@@ -40,6 +40,7 @@ export const views: Record<LastLevelRouteKey, RouteComponent | (() => Promise<Ro
   returns: () => import("@/views/returns/index.vue"),
   roles: () => import("@/views/roles/index.vue"),
   settings: () => import("@/views/settings/index.vue"),
+  "shipping-providers": () => import("@/views/shipping-providers/index.vue"),
   shipments: () => import("@/views/shipments/index.vue"),
   "site-config": () => import("@/views/site-config/index.vue"),
   suppliers: () => import("@/views/suppliers/index.vue"),

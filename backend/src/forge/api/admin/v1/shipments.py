@@ -1,8 +1,13 @@
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from forge.api.errors import APIError, ErrorCode
+from forge.application.services.shipping import service as shipping_service
+from forge.infrastructure.persistence.models import ORMShipment
 from forge.infrastructure.persistence.repositories.shipment_repo import SQLAlchemyAdminShipmentRepository
 from forge.main.dependencies import get_db
 from forge.main.rbac import require_permission
@@ -88,3 +93,39 @@ async def unarchive_shipments(
     # 显式提交：get_db 依赖的 commit 在响应发送之后才执行，写后立即读会读不到新值（§29）。
     await db.commit()
     return result_data
+
+
+class AdminShipmentTrackRequest(BaseModel):
+    """轨迹刷新入参：refresh=True 走实时查询（每单号扣 1 额度），默认只读缓存（免费）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    refresh: bool = False
+
+
+@router.post("/{shipment_id}/track")
+async def track_shipment(
+    shipment_id: str,
+    payload: AdminShipmentTrackRequest | None = None,
+    admin: dict[str, object] = Depends(require_permission("shipments", "view")),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    """手动刷新单条运单轨迹；渠道不可用时返回 degraded 而非报错。"""
+
+    try:
+        shipment_uuid = UUID(shipment_id)
+    except (TypeError, ValueError) as exc:
+        raise APIError(ErrorCode.INVALID_ID, message="Invalid shipment id.") from exc
+    result = await db.execute(select(ORMShipment).where(ORMShipment.id == shipment_uuid))
+    shipment = result.scalars().first()
+    if shipment is None:
+        raise APIError(ErrorCode.NOT_FOUND, message="Shipment does not exist.")
+    outcome = await shipping_service.sync_shipment(
+        db,
+        shipment,
+        refresh=bool(payload.refresh) if payload is not None else False,
+    )
+    outcome["shipment_id"] = str(shipment.id)
+    # 显式提交：先取结果再提交，避免客户端读到旧值（§29）。
+    await db.commit()
+    return outcome

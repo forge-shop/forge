@@ -43,6 +43,7 @@ declare module "@elegant-router/types" {
     "returns": "/returns";
     "roles": "/roles";
     "settings": "/settings";
+    "shipping-providers": "/shipping-providers";
     "shipments": "/shipments";
     "site-config": "/site-config";
     "suppliers": "/suppliers";
@@ -105,6 +106,7 @@ declare module "@elegant-router/types" {
     | "returns"
     | "roles"
     | "settings"
+    | "shipping-providers"
     | "shipments"
     | "site-config"
     | "suppliers"
@@ -152,6 +154,7 @@ declare module "@elegant-router/types" {
     | "returns"
     | "roles"
     | "settings"
+    | "shipping-providers"
     | "shipments"
     | "site-config"
     | "suppliers"
