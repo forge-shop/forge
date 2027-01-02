@@ -674,3 +674,14 @@ PROCURING → PROCURE_FAILED (采购失败)
 - 修复：分支 `fix-admin-date-assert`（基线 `02b43af`），提交 `3b71625`，改为校验完整格式 `\d{4}年\d{1,2}月\d{1,2}日 星期[一二三四五六日]` 并断言年份等于运行时 `new Date().getFullYear()`，产品代码零改动；PR #150 的 `test-frontend` pass 50s，合并 dev 后 merge commit `363c4e0`，dev push CI（run `53142098674`）全绿。
 - 本机验证口径：`npx eslint tests/pages/admin/index.test.ts` exit 0；本机 `vitest run` 在 `RUN v4.1.12` 后无输出卡死（执行环境反复回收 `node_modules/.vite-temp`，残留 node 进程已清理），单测结论以 CI `test-frontend` 为准。
 - 环境侧异常（非代码）：`refs/remotes/origin/dev` 长期停留在陈旧 `858f65e`，`git fetch` 与 `update-ref` 均被环境把 `refs/remotes/origin` 目录移入回收站而回滚，远端真实 SHA 一律用 `git ls-remote origin refs/heads/dev` 核对；`git checkout` / `merge --ff-only` 触发 `CHANGELOG.md`、`docs/DEVELOPMENT-LOG.md`、`docs/TODO-MASTER.md` 被移入回收站，核实三文件均以 dev 授权版本重新落盘、`git status` 干净。
+
+## 2027-01-01 依赖治理：构建链 domutils 高危整链升级（TM-15）
+
+- 分支 `fix-tm15-domutils-chain`（基线 `dev` = `230b202`），改动 `portal-web/package.json`、`portal-web/nuxt.config.ts`、`portal-web/pnpm-workspace.yaml`、`portal-web/pnpm-lock.yaml`。
+- 现状核查：lockfile 中 `domutils` 只有 `3.2.2`（advisory 命中区 `>=2.8.0 <=4.0.2`），两条引入链分别为 `nuxt > cssnano > postcss-svgo@7.1.3 > svgo@4.1.0 > css-select ^6` 与 `@nuxt/image > ipx@2.1.2 > svgo@3.3.5 > css-select ^5`；`css-select` 仅 7.0.0 依赖 `domutils ^4.0.2`，`svgo` 最新 4.1.0 仍依赖 `css-select ^6`，registry 无 `domutils@4.0.3`（实际修复版为 4.1.x，ESM-only）。
+- 关键判断：`@nuxt/image` 在本项目零使用（`NuxtImg` / `NuxtPicture` / `useImage()` / `$img` 共 0 处，113 文件，图片均为原生 `<img>` 25 处），移除后 `ipx` 整链消失，无需等待上游 `svgo` 适配。
+- 实施：`package.json` 删 `@nuxt/image`、`nuxt.config.ts` modules 删该项、`pnpm-workspace.yaml` overrides 增加 `css-select@^6: 7.0.0`；`pnpm install --lockfile-only` 重解后 `domutils` 仅 `4.1.2`、`css-select` 仅 `7.0.0`、`svgo` 仅 `4.1.0`、`ipx` 与 `@nuxt/image` 消失。
+- 豁免移除：删除 `GHSA-42h4-gpjh-8xhf` / `GHSA-67qx-9g9r-35qr` 与 domutils 注释块，`ignoreGhsas` 由 7 条减为 5 条；剔除后 `pnpm audit --prod --audit-level=high` 仍 exit 0（`4 low | 22 moderate | 2 high (ignored) | 2 critical (ignored)`），确认 domutils 不再命中。
+- 兼容性验证（最小环境，`temp/tm15-verify`）：`npm install svgo@4.1.0` 配 `overrides{css-select:7.0.0, domutils:4.1.2}`，实际解析 `css-select 7.0.0 / domutils 4.1.2 / domhandler 6.0.1 / svgo 4.1.0`；`preset-default`、`inlineStyles`（必走 css-select 选择器匹配 xast）、`minifyStyles` 三项全部通过，`RESULT ok=3 failed=0`。
+- 环境限制（如实记录）：本机 `pnpm install` 报 `ERR_PNPM_SYMLINK_FAILED [symlinkAllModules] Maximum call stack size exceeded`；`--config.node-linker=hoisted` 会下载全平台可选依赖（`lightningcss-linux-*` 等）并超时，已中止；因此本机 `nuxt build` 未完成。CI 中 `cd portal-web && pnpm build` 仅在 `refs/heads/main` 或 `v*` tag 触发（`.github/workflows/ci-cd.yml` L142），PR 阶段只跑 lint/typecheck/vitest，整链构建以合入后的构建链路为最终验证。
+- 本机已通过项：`npx eslint nuxt.config.ts` exit 0。
