@@ -3,6 +3,7 @@
 > 版本：v1（评审中，未定稿前不进入实施）
 >
 > **2026-12-19 状态核实**：Batch 1、Batch 2 **已实施**（证据：`backend/src/forge/api/v1/returns.py`、`backend/src/forge/api/admin/v1/returns.py`、`infrastructure/persistence/repositories/return_repo.py`、`migrations/versions/0036_return_requests.py`/`0037_return_shipment.py`、`main/scheduler.py:88` `daily_return_expire` 超时关闭任务、`portal-web/app/pages/returns.vue`、`admin/src/views/returns/index.vue`；库内已有 `return_requests`/`return_items` 表）；**Batch 3（物流供应商 API 管理 + 自动取号）未实施**，`backend/src/forge/api/admin/v1/orders.py:74` 的 `tracking_url` 仍为 `https://mock-track.example/`，无 provider/channel 表与 `ShippingAdapter` 实现，该项已登记到 `docs/TODO-MASTER.md`。§10 的 D3、D4 决策仍待拍板。
+> **2027-01-02 状态核实**：Batch 3（物流供应商 API 管理 + 可插拔渠道）**已在分支 `feature/tm12-shipping-providers` 实施，待验证通过后合并 dev**。实现：`backend/src/forge/application/services/shipping/`（`contracts.py` / `status.py` / `registry.py` / `service.py` + `providers/manual.py`、`providers/track17.py`），表 `shipping_providers` + `shipment_events`（migration `0061_tm12_shipping_providers`），Admin 渠道 CRUD/探活接口与运单轨迹刷新接口，回调入口 `/api/shipping-webhooks/{provider_code}`；`orders.py` 的 `tracking_url` 已移除 `https://mock-track.example/`，改由渠道 `config.tracking_url_template` 渲染。D4 按「先落适配器 + 手动单号；轨迹接 17TRACK」执行，其余服务商后续以新增适配器文件方式扩展。
 > 日期：2026-09-12
 > 关联：`PLAN-DUAL-FULFILLMENT.md`、`DEV-RULES.md`（§1 版本管理、§5 执行前计划、§14 数据与发布安全、§19 方案对标评审）
 > 覆盖范围：订单管理 9 项问题清单全部（P0/P1/P2），其中第 8 项 C 端退货通道与第 7 项物流供应商 API 为一期新增能力主体
@@ -347,7 +348,7 @@ class ShippingAdapter(Protocol):
 | D1 | Batch 1 的分支基线 | 第 2/4/5 项改动与挂起分支 `feature/admin-order-management` 同文件同区域，建议在该分支上继续开发，验证通过后一并合 dev；Batch 2/3 从 dev 另开新分支 | 先把挂起分支合 dev，再从 dev 切 Batch 1 分支 |
 | D2 | 退货申请超时关闭时长 | 14 天 | 7 天 / 30 天 / 不自动关闭 |
 | D3 | 退款方式一期范围 | 人工确认退款 + 凭证号（`credit_memo_no`），不接网关自动原路退 | 接入网关自动退款（依赖渠道 API 就绪度） |
-| D4 | 物流轨迹服务选型 | 先落适配器 + 手动单号；轨迹接 17TRACK（需其 API Key，可由老板提供） | AfterShip / 暂不接轨迹 |
+| D4 | 物流轨迹服务选型 | **已定（2027-01-02）**：先落可插拔适配器 + 手动单号（`manual`，零费用）；轨迹接 17TRACK v2.4（`track17`，API Key 由老板提供，走容器环境变量 `API_17TRACK_KEY` 或后台 Fernet 密文，不入库明文）。实测其额度为**一次性 200 次**（非每月），`/register` 按单号计费（Royal Mail 2 / USPS 5 / ZTO 2）、`/getRealTimeTrackInfo` 1 次、`/gettrackinfo` 与 webhook 及 `/getquota` 不扣；额度见底自动回落 `manual` 并告警 | AfterShip / 暂不接轨迹 |
 
 ---
 
