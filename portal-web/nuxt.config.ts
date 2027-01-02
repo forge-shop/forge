@@ -57,7 +57,7 @@ export default defineNuxtConfig({
   },
 
   // 模块
-  modules: ["@pinia/nuxt", "@nuxt/image", "@nuxtjs/i18n"],
+  modules: ["@pinia/nuxt", "@nuxtjs/i18n"],
 
   // i18n 配置
   i18n: {
