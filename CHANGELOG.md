@@ -169,7 +169,9 @@
 - 重解后 lockfile 中 `domutils` 只剩 `4.1.2`、`css-select` 只剩 `7.0.0`、`svgo` 只剩 `4.1.0`，`ipx` 与 `@nuxt/image` 完全消失
 - 验证：剔除 domutils 豁免后 `pnpm audit --prod --audit-level=high` 仍 exit 0（`4 low | 22 moderate | 2 high (2 ignored) | 2 critical (2 ignored)`）；最小环境等价验证 `svgo@4.1.0 + css-select@7.0.0 + domutils@4.1.2 + domhandler@6.0.1` 的 `preset-default`、`inlineStyles`（走 css-select 选择器匹配 xast 节点）、`minifyStyles` 三项全部通过；`eslint nuxt.config.ts` exit 0
 - 环境限制（如实记录）：本机 `pnpm install` 报 `ERR_PNPM_SYMLINK_FAILED [symlinkAllModules] Maximum call stack size exceeded`，改 `--config.node-linker=hoisted` 会拉取全平台可选依赖（`lightningcss-linux-*` 等）且超时，本机 `nuxt build` 未完成；CI 中 `pnpm build` 仅在 `main` / `v*` 触发，本次以 PR 阶段 `test-frontend` 与合入后的构建作为最终验证
-
+- 合入：PR #152（merge `d36f02d`）；PR CI run `53311367957` 中 `changes` / `aigc-guard` / `security-scan` pass、`test-frontend` pass 1m3s，后端与 admin 相关任务按变更类型 skipping；合入后 dev push CI run `53311693887`
+- 本机质量门禁（pre-commit 未跳过）：`pnpm lint` → `157 problems (0 errors, 157 warnings)`；`pnpm typecheck`（`nuxt typecheck`）pass；另注入 `TS2322` 探针反向验证，`vue-tsc` 退出码 2 并报错，移除后恢复 0，确认类型门禁真实生效
+- 环境说明修正：`pnpm run` 卡住的根因是 pnpm 11 在运行脚本前校验依赖并自动触发 `pnpm install`，本机沙箱禁止其清理 `node_modules` 导致 install 挂起；`.npmrc` 的 `verify-deps-before-run=false` 与环境变量均无效，仅 `pnpm-workspace.yaml` 的 `verifyDepsBeforeRun: false` 生效（临时本地改动，未提交）
 
 ## [0.1.0] - 2026-12-10
 
