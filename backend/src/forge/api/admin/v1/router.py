@@ -69,6 +69,7 @@ _safe_include("pricing", prefix="/pricing", tags=["Admin - Pricing"])
 
 # Shipments
 _safe_include("shipments", prefix="/shipments", tags=["Admin - Shipments"])
+_safe_include("shipping_providers", prefix="/shipping-providers", tags=["Admin - Shipping Providers"])
 
 # Chat Requests
 _safe_include("chat_requests", prefix="/chat-requests", tags=["Admin - Probe"])

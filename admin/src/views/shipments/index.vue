@@ -16,6 +16,7 @@ const keyword = ref('');
 const { can } = usePermission();
 const checkedKeys = ref<string[]>([]);
 const archiving = ref(false);
+const trackingId = ref('');
 const showModal = ref(false);
 const editing = ref<any>(null);
 const modalError = ref('');
@@ -58,6 +59,28 @@ function switchView(value: string) {
   fetch();
 }
 
+/** 轨迹刷新按钮：后端 track 端点只要求 shipments:view */
+const canTrack = computed(() => can('shipments:view'));
+
+/** 手动刷新单条运单轨迹：默认读服务商缓存（不消耗额度），无可用渠道时后端返回 degraded */
+async function trackShipment(row: any) {
+  if (!row?.id) return;
+  trackingId.value = row.id;
+  try {
+    const res: any = await post(`/api/admin/v1/shipments/${encodeURIComponent(row.id)}/track`, {});
+    if (res?.degraded) {
+      window.$message?.warning(t('page.shipments.trackDegraded'));
+    } else {
+      window.$message?.success(t('page.shipments.trackUpdated'));
+    }
+    await fetch();
+  } catch (e: any) {
+    window.$message?.error(e?.response?.data?.message || t('page.shipments.trackFailed'));
+  } finally {
+    trackingId.value = '';
+  }
+}
+
 /** 归档（后台删除）入口仅对持有 shipments:archive 的角色渲染；super_admin 走权限通配 '*' */
 const canArchive = computed(() => can('shipments:archive'));
 
@@ -66,6 +89,25 @@ const columns: DataTableColumns<any> = [
   { title: t('page.shipments.orderId'), key: 'order_id', render: row => (row.order_id || '').slice(0, 8) },
   { title: t('page.shipments.carrier'), key: 'carrier' },
   { title: t('page.shipments.trackingNumber'), key: 'tracking_number' },
+  {
+    title: t('page.shipments.canonicalStatus'),
+    key: 'canonical_status',
+    render: row =>
+      h(
+        NTag,
+        {
+          size: 'small',
+          type:
+            row.canonical_status === 'delivered'
+              ? 'success'
+              : row.canonical_status === 'exception' || row.canonical_status === 'returned'
+                ? 'error'
+                : 'info'
+        },
+        { default: () => row.canonical_status || '-' }
+      )
+  },
+  { title: t('page.shipments.providerCode'), key: 'provider_code', render: row => row.provider_code || '-' },
   {
     title: t('common.status'),
     key: 'status',
@@ -92,6 +134,18 @@ const columns: DataTableColumns<any> = [
           default: () =>
             [
               h(NButton, { size: 'small', onClick: () => openModal(row) }, { default: () => t('common.edit') }),
+              canTrack.value
+                ? h(
+                    NButton,
+                    {
+                      size: 'small',
+                      quaternary: true,
+                      loading: trackingId.value === row.id,
+                      onClick: () => trackShipment(row)
+                    },
+                    { default: () => t('page.shipments.refreshTracking') }
+                  )
+                : null,
               canArchive.value
                 ? h(
                     NPopconfirm,

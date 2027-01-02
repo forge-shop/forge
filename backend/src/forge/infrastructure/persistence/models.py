@@ -802,8 +802,63 @@ class ORMShipment(Base):
     notes = Column(Text, nullable=True)
     # Admin 归档（后台软删除）：运单记录不物理删除，归档后从后台列表与统计中隐去
     admin_archived_at = Column(DateTime(timezone=False), nullable=True)
+    # TM-12：物流渠道与归一轨迹状态（上层只用 canonical_status，provider_code 仅作溯源）
+    provider_code = Column(String(64), nullable=True, index=True)
+    carrier_code = Column(String(64), nullable=True)
+    canonical_status = Column(String(32), nullable=True)
+    last_tracked_at = Column(DateTime(timezone=False), nullable=True)
     created_at = Column(DateTime(timezone=False), nullable=False, server_default="now()")
     updated_at = Column(DateTime(timezone=False), nullable=False, server_default="now()")
+
+
+class ORMShippingProvider(Base):
+    """物流渠道配置（TM-12）：code 决定使用哪个适配器，凭证加密存储、读回脱敏。"""
+
+    __tablename__ = "shipping_providers"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default="gen_random_uuid()")
+    code = Column(String(64), nullable=False, unique=True)
+    name = Column(String(128), nullable=False)
+    kind = Column(String(32), nullable=False, server_default="aggregator")
+    enabled = Column(Boolean, nullable=False, server_default="false")
+    priority = Column(Integer, nullable=False, server_default="100")
+    credentials = Column(JSONB, nullable=False, server_default="{}")
+    config = Column(JSONB, nullable=False, server_default="{}")
+    last_probe_at = Column(DateTime(timezone=False), nullable=True)
+    last_probe_ok = Column(Boolean, nullable=True)
+    last_probe_message = Column(Text, nullable=True)
+    quota_total = Column(Integer, nullable=True)
+    quota_used = Column(Integer, nullable=True)
+    quota_remain = Column(Integer, nullable=True)
+    quota_synced_at = Column(DateTime(timezone=False), nullable=True)
+    created_at = Column(DateTime(timezone=False), nullable=False, server_default="now()")
+    updated_at = Column(DateTime(timezone=False), nullable=False, server_default="now()")
+
+
+class ORMShipmentEvent(Base):
+    """轨迹事件（TM-12）：服务商回调与轮询的落库副本，provider_code+dedupe_key 幂等。"""
+
+    __tablename__ = "shipment_events"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default="gen_random_uuid()")
+    shipment_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("shipments.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    provider_code = Column(String(64), nullable=False)
+    canonical_status = Column(String(32), nullable=False)
+    raw_status = Column(String(128), nullable=True)
+    sub_status = Column(String(64), nullable=True)
+    description = Column(Text, nullable=True)
+    location = Column(String(255), nullable=True)
+    occurred_at = Column(DateTime(timezone=False), nullable=True)
+    dedupe_key = Column(String(255), nullable=False)
+    payload = Column(JSONB, nullable=True)
+    created_at = Column(DateTime(timezone=False), nullable=False, server_default="now()")
+
+    __table_args__ = (UniqueConstraint("provider_code", "dedupe_key", name="uq_shipment_events_dedupe"),)
 
 
 class ORMReturnRequest(Base):

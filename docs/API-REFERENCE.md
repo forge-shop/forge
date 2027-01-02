@@ -1046,3 +1046,120 @@ Authorization: Bearer <token>
 - 节点 `meta.roles` 与当前管理员角色取交集，交集为空则该节点不下发；多角色账号按角色并集判定。
 - 过滤在路由树副本上执行，原始 `AUTH_ROUTE_TREE` 不可变，避免跨请求菜单串味。
 - 菜单仅决定可见入口，不构成授权边界：越权访问仍由目标接口的 `require_permission` 返回 403 `FORBIDDEN`。
+
+## 12. 物流渠道与轨迹接口（TM-12）
+
+物流走「渠道（provider）」抽象：上层只认归一状态 `canonical_status`，不感知具体服务商；新增或替换服务商只新增一个适配器文件并在后台配置渠道，运单/发货/C 端代码零改动。
+
+### 12.1 渠道列表（Admin）
+
+```
+GET /api/admin/v1/shipping-providers
+Authorization: Bearer <token>   # 需要 shipments:view
+```
+
+**Response 200**:
+```json
+{
+  "items": [
+    {
+      "code": "track17",
+      "name": "17TRACK",
+      "kind": "aggregator",
+      "enabled": false,
+      "priority": 20,
+      "credentials": {"api_key": "TESTKE***RIFY"},
+      "config": {},
+      "last_probe_at": null,
+      "last_probe_ok": null,
+      "quota_total": null,
+      "quota_used": null,
+      "quota_remain": null,
+      "fields": [
+        {"key": "api_key", "label": "API Key（17token）", "type": "secret", "required": true, "is_set": true, "masked": "TESTKE***RIFY", "value": ""}
+      ],
+      "capabilities": {"track": true, "register": true, "webhook": true, "label": false, "quota": true}
+    }
+  ],
+  "implementations": [
+    {"code": "manual", "name": "手动发货", "kind": "manual", "capabilities": {"track": false, "register": false, "webhook": false}},
+    {"code": "track17", "name": "17TRACK", "kind": "aggregator", "capabilities": {"track": true, "register": true, "webhook": true}}
+  ],
+  "quota_warning_threshold": 20,
+  "quota_stop_threshold": 5
+}
+```
+
+约定：
+- `credentials` 与 `fields[].masked` 只回脱敏值（`mask_secret`），明文永不出现在响应、日志与异常信息里。
+- `implementations` 是代码里已注册的适配器清单，供后台「新增渠道」下拉使用；已在库的渠道不会重复出现。
+- `fields` 由适配器 `spec.fields` 声明，前端据此动态渲染表单，后台无需为每个服务商写页面。
+
+### 12.2 新建 / 修改渠道（Admin）
+
+```
+POST   /api/admin/v1/shipping-providers            # 需要 shipments:manage
+PATCH  /api/admin/v1/shipping-providers/{code}
+DELETE /api/admin/v1/shipping-providers/{code}     # 软禁用，不物理删除，保留历史运单溯源
+```
+
+**Request（PATCH）**:
+```json
+{"enabled": true, "priority": 20, "credentials": {"api_key": "<17token>"}, "config": {"tracking_url_template": "https://t.17track.net/zh-cn#nums={tracking_number}"}}
+```
+
+- `credentials` 传空或省略表示保留原密钥；入库前经 `crypto_service.encrypt_str` 加密。
+- `config` 中值为 `null` / 空串的键会被移除，便于清空某项配置。
+- 凭证落库形态：`{"api_key": "gAAAAAB..."}`（Fernet 密文）。
+
+### 12.3 渠道探活（Admin）
+
+```
+POST /api/admin/v1/shipping-providers/{code}/probe
+```
+
+**Response 200**（凭证无效时的降级形态，不抛 500）：
+```json
+{"ok": false, "message": "17TRACK /getquota failed after 3 attempts: Client error '401 Unauthorized' ...", "quota_total": null, "quota_used": null, "quota_remain": null, "quota_warning": false}
+```
+
+`manual` 等零外部依赖渠道返回 `{"ok": true, "message": "manual provider requires no credentials"}`。探活会顺带刷新 `last_probe_*` 与 `quota_*` 快照；17TRACK 的 `/getquota` 不消耗额度。
+
+### 12.4 运单轨迹刷新（Admin）
+
+```
+POST /api/admin/v1/shipments/{shipment_id}/track
+Authorization: Bearer <token>   # 需要 shipments:view
+{"refresh": false}
+```
+
+**Response 200**（渠道不可用 / 上游失败时降级）：
+```json
+{"shipment_id": "…", "degraded": true, "reason": "17TRACK /gettrackinfo failed after 3 attempts: Client error '401 Unauthorized' …"}
+```
+
+- 默认读服务商缓存快照（17TRACK `/gettrackinfo` 实测不扣额度）；`refresh=true` 才走实时接口（`/getRealTimeTrackInfo`，`cacheLevel=0` 扣 1 额度）。
+- 状态单调：已 `delivered` 的运单不会被更早状态覆盖（`should_apply`），只有人工渠道可强制改写。
+
+### 12.5 物流渠道回调（服务商 → 后端）
+
+```
+POST /api/shipping-webhooks/{provider_code}
+sign: <sha256(raw_body + "/" + api_key)>
+Content-Type: application/json
+```
+
+**Response 200**:
+```json
+{"code": 0, "accepted": 1, "events_inserted": 1}
+```
+
+- 验签必须基于原始请求体字节（`await request.body()`），重新序列化会破坏签名；错签名返回 403 `FORBIDDEN`。
+- 幂等：事件以 `(provider_code, dedupe_key)` 唯一约束落 `shipment_events`，同一事件重投返回 `events_inserted: 0`；服务商重试策略累计可达上百次，因此幂等是硬要求。
+- 未注册渠道 404，渠道存在但未建库 404；处理成功即为上游已受理，业务落库在返回前提交。
+
+### 12.6 归一状态字典
+
+`canonical_status` 取值（11 个）：`not_found` / `info_received` / `in_transit` / `expired` / `available_for_pickup` / `out_for_delivery` / `delivery_failure` / `delivered` / `exception` / `returned` / `unknown`。
+
+17TRACK 默认映射（可在渠道 `config.status_map` 覆盖）：`NotFound→not_found`、`InfoReceived→info_received`、`InTransit→in_transit`、`Expired→expired`、`AvailableForPickup→available_for_pickup`、`OutForDelivery→out_for_delivery`、`DeliveryFailure→delivery_failure`、`Delivered→delivered`、`Exception→exception`、`Exception_Returned→returned`（包裹已退回发件人）、`Exception_Returning→exception`。

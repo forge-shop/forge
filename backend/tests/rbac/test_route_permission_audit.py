@@ -30,6 +30,7 @@ ROUTE_CODES = permission_codes(ROUTES)
 SUPER_ADMIN_ONLY_CODES: frozenset[str] = frozenset()
 
 # 棘轮基线：静态矩阵中存在但当前没有任何路由引用的权限码（多为规划中能力）
+# 每次新增路由引用某个死码后，必须同步从本基线移除（TM-12 已将 shipments:manage 用于物流渠道写接口）
 UNUSED_SEED_CODES: frozenset[str] = frozenset(
     {
         "admin_roles:view",
@@ -42,7 +43,6 @@ UNUSED_SEED_CODES: frozenset[str] = frozenset(
         "orders:refund",
         "orders:review",
         "settings:view",
-        "shipments:manage",
         "site_config:view",
         "site_profile:view",
         "suppliers:view",

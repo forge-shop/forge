@@ -189,6 +189,7 @@ const routeMap: RouteMap = {
   "returns": "/returns",
   "roles": "/roles",
   "settings": "/settings",
+  "shipping-providers": "/shipping-providers",
   "shipments": "/shipments",
   "site-config": "/site-config",
   "suppliers": "/suppliers",

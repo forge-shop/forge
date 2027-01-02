@@ -8,6 +8,15 @@
 
 ### 新增
 
+**物流渠道可插拔架构（TM-12，分支 `feature/tm12-shipping-providers`）**
+- 新增物流领域包 `backend/src/forge/application/services/shipping/`：`contracts.py`（`ShippingProvider` 抽象 + `ProviderSpec` / `ShippingCapabilities` / `TrackingSnapshot` 等契约）、`status.py`（`CanonicalStatus` 11 值归一状态与单调不回退的 `should_apply`）、`registry.py`（`pkgutil` 自动发现，`providers/` 下丢一个文件即完成注册）、`service.py`（渠道链降级、快照落库、回调处理、探活与配额快照）
+- 内置适配器：`providers/manual.py`（人工单号 + 轨迹链接模板，零外部依赖、零费用）与 `providers/track17.py`（17TRACK v2.4：`/register` 批量上限 40、`/gettrackinfo` 免费缓存优先、`/getRealTimeTrackInfo` 仅在显式刷新时以 `cacheLevel=0` 调用、进程内 2.8 req/s 限流、webhook 以 `sha256(raw_body + "/" + api_key)` 常量时间验签）
+- 新增 `shipping_providers` 表（`code` 唯一、启停、优先级、凭证 Fernet 密文、探活与配额快照）与 `shipment_events` 表（`(provider_code, dedupe_key)` 唯一约束，回调重放幂等）；`shipments` 扩 `provider_code` / `carrier_code` / `canonical_status` / `last_tracked_at`；migration `0061_tm12_shipping_providers` 幂等写入 `manual`（启用，priority 10）与 `track17`（停用，priority 20）两条种子
+- 新增 Admin 渠道管理接口 `GET|POST /api/admin/v1/shipping-providers`、`PATCH|DELETE /api/admin/v1/shipping-providers/{code}`、`POST /api/admin/v1/shipping-providers/{code}/probe`（读 `shipments:view`、写 `shipments:manage`）：配置字段由适配器 `spec.fields` 动态下发，凭证只回显 `is_set` 与脱敏值，任何响应与日志不含明文
+- 新增运单轨迹接口 `POST /api/admin/v1/shipments/{id}/track`（渠道不可用时返回 `degraded` 而非 500）与渠道回调入口 `POST /api/shipping-webhooks/{provider_code}`（独立前缀，避开既有 `/api/v1/webhooks/{channel}` 的路由抢占）
+- 发货链路去 mock：`backend/src/forge/api/admin/v1/orders.py` 的 `tracking_url` 不再返回 `https://mock-track.example/`，改由渠道 `config.tracking_url_template` 渲染（`{tracking_number}` / `{carrier}` 占位符），未配置时留空；包裹支持 `provider_code` 显式指定渠道，缺省取声明 `register` 能力的最高优先级渠道
+- Admin 前端新增 `admin/src/views/shipping-providers/index.vue`（渠道列表、启停、优先级、探活、配额告警、按 `spec.fields` 动态渲染配置表单），运单列表新增"轨迹状态 / 物流渠道 / 刷新轨迹"，路由与多语言词条按 `gen-route` 口径同步（手写 `elegant-router.d.ts` / `transform.ts` 映射保持与生成物一致）
+
 **认证安全加固**
 - 登录接口新增限流与失败锁定（`backend/src/forge/api/rate_limit.py`）：C 端 5 次/分钟/IP + 10 次失败锁 30 分钟，admin 端 5 次/分钟/IP + 5 次失败锁 30 分钟，超限统一返回 `RATE_LIMITED`
 - `GET /api/v1/auth/me` 返回 `role`，前端不再将角色硬编码为空串

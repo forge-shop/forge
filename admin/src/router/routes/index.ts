@@ -168,6 +168,18 @@ const customRoutes = [
         }
       },
       {
+        name: 'shipping-providers',
+        path: '/shipping-providers',
+        component: 'layout.base$view.shipping-providers',
+        meta: {
+          title: 'Shipping Providers',
+          i18nKey: 'route.shipping-providers',
+          icon: 'mdi:truck-delivery-outline',
+          order: 3,
+          roles: ['super_admin', 'admin', 'operator']
+        }
+      },
+      {
         name: 'shipments',
         path: '/shipments',
         component: 'layout.base$view.shipments',

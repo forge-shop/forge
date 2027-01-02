@@ -244,6 +244,15 @@ export const generatedRoutes: GeneratedRoute[] = [
     }
   },
   {
+    name: 'shipping-providers',
+    path: '/shipping-providers',
+    component: 'layout.base$view.shipping-providers',
+    meta: {
+      title: 'shipping-providers',
+      i18nKey: 'route.shipping-providers'
+    }
+  },
+  {
     name: 'shipments',
     path: '/shipments',
     component: 'layout.base$view.shipments',
